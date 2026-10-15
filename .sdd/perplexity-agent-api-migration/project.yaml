@@ -1,0 +1,15 @@
+version: 1
+name: perplexity-agent-api-migration
+description: "Migrate conduit's PerplexityClient from defunct Sonar Chat Completions to the Agent API (/v1/agent): preset model surface, native json_schema structured output, restored citations/domain-filter/batch, and conduit skill doc update"
+issue: null
+creator: brian
+priority: 1
+phase: PLAN
+blocked: false
+blocked_reason: null
+task_index: null
+task_total: null
+claimed_by: null
+claimed_at: null
+created: "2026-10-14T21:55:00Z"
+updated: "2026-10-14T21:55:00Z"
