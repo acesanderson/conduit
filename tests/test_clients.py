@@ -10,6 +10,7 @@ from conduit.core.clients.perplexity.message_adapter import (
     message_text,
 )
 from conduit.domain.result.response_metadata import StopReason
+from conduit.core.model.models.modelstore import ModelStore
 from conduit.core.clients.anthropic.client import AnthropicClient
 from conduit.utils.progress.verbosity import Verbosity
 from conduit.domain.request.request import GenerationRequest
@@ -1546,6 +1547,42 @@ def test_perplexity_structured_requires_response_model(pplx_env):
         ValueError, match="structured_response requires a response_model"
     ):
         client._convert_request(request)
+
+
+def test_perplexity_models_json_block():
+    """models.json perplexity block = 5 first-class presets + 4 aliases (AC9 data)."""
+    models = ModelStore.models()
+    assert models["perplexity"] == [
+        "fast",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "sonar",
+        "sonar-pro",
+        "sonar-reasoning",
+        "sonar-deep-research",
+    ]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fast",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "sonar",
+        "sonar-pro",
+        "sonar-reasoning",
+        "sonar-deep-research",
+    ],
+)
+def test_perplexity_modelstore_dispatches_to_client(pplx_env, name):
+    """Every one of the 9 names dispatches to PerplexityClient (AC3)."""
+    client = ModelStore.get_client(name, "sdk")
+    assert isinstance(client, PerplexityClient)
 
 
 # --- end of Perplexity section ---
