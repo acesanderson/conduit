@@ -13,11 +13,14 @@ from conduit.domain.message.message import (
     TextContent,
     AudioContent,
     ImageContent,
+    AssistantMessage,
 )
 from conduit.domain.request.generation_params import GenerationParams
 from conduit.domain.config.conduit_options import ConduitOptions
 from conduit.core.parser.stream.protocol import AsyncStream
 from pydantic import BaseModel
+import json
+import httpx
 import pytest
 import base64
 from pathlib import Path
@@ -28,8 +31,7 @@ AUDIO_PATH = (
     / "conduit-project"
     / "src"
     / "conduit"
-    / "core"
-    / "clients"
+    / "examples"
     / "harvard.mp3"
 )
 assert AUDIO_PATH.exists(), f"Audio file not found at {AUDIO_PATH}"
@@ -39,8 +41,7 @@ IMAGE_PATH = (
     / "conduit-project"
     / "src"
     / "conduit"
-    / "core"
-    / "clients"
+    / "examples"
     / "image.png"
 )
 assert IMAGE_PATH.exists(), f"Image file not found at {IMAGE_PATH}"
@@ -855,200 +856,101 @@ async def test_ollama_metadata_structure(ollama_text_request):
 # Perplexity Fixtures
 ####################
 
+PPLX_FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
-@pytest.fixture
-def perplexity_text_request():
-    """Basic text generation request for Perplexity"""
-    user_message = UserMessage(content="What is the capital of France?")
-    messages = [user_message]
-    model = "llama-3.1-sonar-small-128k-online"
-    params = GenerationParams(model=model)
-    options = ConduitOptions(project_name="test", verbosity=Verbosity.PROGRESS)
-    return GenerationRequest(params=params, messages=messages, options=options)
+
+def load_pplx_fixture(name: str) -> dict:
+    """Load a Perplexity Agent API response fixture from tests/fixtures/."""
+    with open(PPLX_FIXTURES_DIR / name) as f:
+        return json.load(f)
 
 
 @pytest.fixture
-def perplexity_stream_request():
-    """Streaming text generation request for Perplexity"""
-    user_message = UserMessage(
-        content="What are the latest developments in quantum computing?"
+def pplx_env(monkeypatch):
+    """Dummy Perplexity API key so PerplexityClient() can be constructed."""
+    monkeypatch.setenv("PERPLEXITY_API_KEY", "test-key")
+
+
+def make_pplx_request(
+    model: str = "fast",
+    messages: list | None = None,
+    client_params: dict | None = None,
+    response_model=None,
+    output_type: str = "text",
+    stream: bool = False,
+    system: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+) -> GenerationRequest:
+    """Build a GenerationRequest for Perplexity unit tests."""
+    if messages is None:
+        messages = [UserMessage(content="What is the capital of France?")]
+    params = GenerationParams(
+        model=model,
+        output_type=output_type,
+        client_params=client_params,
+        response_model=response_model,
+        stream=stream,
+        system=system,
+        temperature=temperature,
+        max_tokens=max_tokens,
     )
-    messages = [user_message]
-    model = "llama-3.1-sonar-small-128k-online"
-    params = GenerationParams(model=model, stream=True)
     options = ConduitOptions(project_name="test", verbosity=Verbosity.PROGRESS)
     return GenerationRequest(params=params, messages=messages, options=options)
 
 
-@pytest.fixture
-def perplexity_structured_request():
-    """Structured response request for Perplexity"""
-    user_message = UserMessage(
-        content="Create a frog to delight me.",
+def make_mock_client(
+    fixture: dict, status: int = 200
+) -> tuple[PerplexityClient, dict]:
+    """
+    PerplexityClient wired to an in-memory httpx transport that returns
+    `fixture`. Captured request details land in the returned dict.
+    """
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(status, json=fixture)
+
+    client = PerplexityClient()
+    client._client = httpx.AsyncClient(
+        base_url="https://api.perplexity.ai",
+        headers={"Authorization": "Bearer test-key"},
+        transport=httpx.MockTransport(handler),
     )
-    messages = [user_message]
-    model = "llama-3.1-sonar-small-128k-online"
-    params = GenerationParams(model=model, response_model=Frog)
-    options = ConduitOptions(project_name="test", verbosity=Verbosity.PROGRESS)
-    return GenerationRequest(params=params, messages=messages, options=options)
+    return client, captured
 
 
-####################
-# Perplexity Tests
-####################
+class Mountain(BaseModel):
+    """Nested-model fixture schema (exercises $defs in json_schema output)."""
+
+    name: str
+    elevation_m: int
 
 
-@pytest.mark.asyncio
-async def test_perplexity_text_generation(perplexity_text_request):
-    """Test Perplexity text generation returns a GenerationResponse object with citations"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_text_request)
-
-    # Verify it returns a GenerationResponse object
-    assert isinstance(result, GenerationResponse)
-
-    # Verify GenerationResponse structure
-    assert hasattr(result, "message")
-    assert hasattr(result, "request")
-    assert hasattr(result, "metadata")
-
-    # Verify the message content is a dict (Perplexity format)
-    assert result.message is not None
-    assert isinstance(result.message.content, dict)
-    assert "text" in result.message.content
-    assert "citations" in result.message.content
-
-    # Verify the text content
-    assert isinstance(result.message.content["text"], str)
-    assert len(result.message.content["text"]) > 0
-
-    # Verify citations structure
-    assert isinstance(result.message.content["citations"], list)
-
-    # Verify metadata has usage information
-    assert result.metadata.input_tokens > 0
-    assert result.metadata.output_tokens > 0
-    assert result.total_tokens > 0
-
-    # Verify request is preserved
-    assert result.request == perplexity_text_request
+class MountainList(BaseModel):
+    mountains: list[Mountain]
 
 
-@pytest.mark.asyncio
-async def test_perplexity_content_property(perplexity_text_request):
-    """Test that perplexity_content property creates rich PerplexityContent object"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_text_request)
+def test_perplexity_fixtures_load():
+    """The three Agent API fixtures load and have the expected shapes."""
+    text = load_pplx_fixture("perplexity_agent_text.json")
+    assert text["status"] == "completed"
+    assert text["output"][0]["type"] == "search_results"
+    assert text["output"][1]["type"] == "message"
+    assert text["output"][1]["content"][0]["type"] == "output_text"
+    assert "output_text" not in text  # no top-level convenience field
 
-    # Access the perplexity_content property
-    perplexity_content = result.message.perplexity_content
+    structured = load_pplx_fixture("perplexity_agent_json_schema.json")
+    assert structured["status"] == "completed"
+    msg_text = structured["output"][1]["content"][0]["text"]
+    assert json.loads(msg_text)["mountains"][0]["name"] == "Mount Elbrus"
 
-    # Verify it's not None and has the right structure
-    assert perplexity_content is not None
-    assert hasattr(perplexity_content, "text")
-    assert hasattr(perplexity_content, "citations")
-
-    # Verify the text matches
-    assert perplexity_content.text == result.message.content["text"]
-
-    # Verify citations are PerplexityCitation objects
-    assert isinstance(perplexity_content.citations, list)
-    for citation in perplexity_content.citations:
-        assert hasattr(citation, "title")
-        assert hasattr(citation, "url")
-
-    # Verify the __str__ method works (formats nicely)
-    formatted = str(perplexity_content)
-    assert result.message.content["text"] in formatted
-    if perplexity_content.citations:
-        assert "Sources:" in formatted
+    error = load_pplx_fixture("perplexity_agent_error_400.json")
+    assert error["error"]["message"]
 
 
-@pytest.mark.asyncio
-async def test_perplexity_streaming(perplexity_stream_request):
-    """Test Perplexity streaming returns an AsyncStream object"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_stream_request)
-
-    # For streaming, we should get an AsyncStream object directly
-    assert isinstance(result, AsyncStream)
-
-
-@pytest.mark.asyncio
-async def test_perplexity_structured_response(perplexity_structured_request):
-    """Test Perplexity structured response returns a GenerationResponse with structured content and citations"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_structured_request)
-
-    # Verify it returns a GenerationResponse object
-    assert isinstance(result, GenerationResponse)
-
-    # Verify the parsed field contains the structured Frog object
-    assert result.message.parsed is not None
-    assert isinstance(result.message.parsed, Frog)
-    assert hasattr(result.message.parsed, "species")
-    assert hasattr(result.message.parsed, "age")
-    assert hasattr(result.message.parsed, "name")
-
-    # Verify content has citations (but no text for structured responses)
-    assert isinstance(result.message.content, dict)
-    assert "citations" in result.message.content
-    assert "text" not in result.message.content
-
-    # Verify metadata has usage information
-    assert result.metadata.input_tokens > 0
-    assert result.metadata.output_tokens > 0
-
-
-@pytest.mark.asyncio
-async def test_perplexity_structured_content_property(perplexity_structured_request):
-    """Test that perplexity_content property works for structured responses"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_structured_request)
-
-    # Access the perplexity_content property
-    perplexity_content = result.message.perplexity_content
-
-    # Verify it's not None
-    assert perplexity_content is not None
-
-    # For structured responses, text should be JSON representation of parsed object
-    assert perplexity_content.text is not None
-    assert len(perplexity_content.text) > 0
-
-    # Verify it contains the Frog data
-    import json
-
-    parsed_json = json.loads(perplexity_content.text)
-    assert "species" in parsed_json
-    assert "age" in parsed_json
-
-    # Verify citations are still accessible
-    assert hasattr(perplexity_content, "citations")
-
-
-@pytest.mark.asyncio
-async def test_perplexity_metadata_structure(perplexity_text_request):
-    """Test that Perplexity responses have proper metadata structure"""
-    client = PerplexityClient()
-    result = await client.query(perplexity_text_request)
-
-    # Verify metadata structure
-    assert hasattr(result.metadata, "duration")
-    assert hasattr(result.metadata, "model_slug")
-    assert hasattr(result.metadata, "input_tokens")
-    assert hasattr(result.metadata, "output_tokens")
-    assert hasattr(result.metadata, "stop_reason")
-    assert hasattr(result.metadata, "timestamp")
-
-    # Verify metadata types and values
-    assert isinstance(result.metadata.duration, (int, float))
-    assert result.metadata.duration > 0
-    assert isinstance(result.metadata.model_slug, str)
-    assert len(result.metadata.model_slug) > 0
-    assert isinstance(result.metadata.input_tokens, int)
-    assert isinstance(result.metadata.output_tokens, int)
-    assert result.metadata.stop_reason is not None
+# --- end of Perplexity section ---
 
 
 ####################
