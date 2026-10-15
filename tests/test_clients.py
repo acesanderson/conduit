@@ -28,6 +28,7 @@ from conduit.domain.config.conduit_options import ConduitOptions
 from conduit.core.parser.stream.protocol import AsyncStream
 from pydantic import BaseModel
 import json
+import os
 import httpx
 import pytest
 import base64
@@ -1609,6 +1610,66 @@ def test_perplexity_cli_help_strings():
         batch_citations.help
         == "Enable web grounding and include citations (Perplexity models; Google Gemini models)."
     )
+
+
+PPLX_LIVE_KEY_SET = bool(os.environ.get("PERPLEXITY_API_KEY"))
+
+
+@pytest.mark.skipif(
+    not PPLX_LIVE_KEY_SET, reason="PERPLEXITY_API_KEY not set"
+)
+@pytest.mark.asyncio
+async def test_perplexity_live_text():
+    """LIVE (1 call, costs credits): fast text query -> answer + citations."""
+    client = PerplexityClient()
+    result = await client.query(make_pplx_request(model="fast"))
+    assert isinstance(result, GenerationResponse)
+    assert isinstance(result.message.content, str)
+    assert len(result.message.content) > 0
+    assert result.message.metadata["provider"] == "perplexity"
+    citations = result.message.metadata["citations"]
+    assert isinstance(citations, list)
+    for citation in citations:
+        assert set(citation.keys()) == {"title", "url", "source", "date"}
+    assert result.metadata.model_slug == "fast"
+
+
+@pytest.mark.skipif(
+    not PPLX_LIVE_KEY_SET, reason="PERPLEXITY_API_KEY not set"
+)
+@pytest.mark.asyncio
+async def test_perplexity_live_structured():
+    """LIVE (1 call, costs credits): fast structured query -> parsed model."""
+    client = PerplexityClient()
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            UserMessage(
+                content="List the two tallest mountains in Europe by "
+                "elevation. Reply with JSON only."
+            )
+        ],
+        response_model=MountainList,
+        output_type="structured_response",
+    )
+    result = await client.query(request)
+    assert isinstance(result.message.parsed, MountainList)
+    assert len(result.message.parsed.mountains) >= 2
+    for mountain in result.message.parsed.mountains:
+        assert isinstance(mountain.name, str) and mountain.name
+
+
+@pytest.mark.skipif(
+    not PPLX_LIVE_KEY_SET, reason="PERPLEXITY_API_KEY not set"
+)
+@pytest.mark.asyncio
+async def test_perplexity_live_alias_sonar():
+    """LIVE (1 call, costs credits): sonar alias works end-to-end (AC2)."""
+    client = PerplexityClient()
+    result = await client.query(make_pplx_request(model="sonar"))
+    assert isinstance(result, GenerationResponse)
+    assert len(result.message.content) > 0
+    assert result.metadata.model_slug == "sonar"
 
 
 # --- end of Perplexity section ---
