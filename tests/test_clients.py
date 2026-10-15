@@ -1444,6 +1444,110 @@ async def test_perplexity_empty_answer_raises(pplx_env):
         await client.query(make_pplx_request(model="fast"))
 
 
+@pytest.mark.asyncio
+async def test_perplexity_structured_response(pplx_env):
+    """Structured path: json_schema body, parsed model instance, citations kept."""
+    client, captured = make_mock_client(
+        load_pplx_fixture("perplexity_agent_json_schema.json")
+    )
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            UserMessage(
+                content="List the two tallest mountains in Europe by elevation."
+            )
+        ],
+        response_model=MountainList,
+        output_type="structured_response",
+    )
+    result = await client.query(request)
+
+    # Request carried the native json_schema response_format (no strict)
+    sent = json.loads(captured["request"].content)
+    assert sent["response_format"]["type"] == "json_schema"
+    assert sent["response_format"]["json_schema"]["name"] == "MountainList"
+    assert "$defs" in sent["response_format"]["json_schema"]["schema"]
+    assert "strict" not in sent["response_format"]["json_schema"]
+
+    # Parsed into the Pydantic model (nested $defs schema round-trips)
+    assert isinstance(result.message.parsed, MountainList)
+    assert result.message.parsed.mountains[0].name == "Mount Elbrus"
+    assert result.message.parsed.mountains[0].elevation_m == 5642
+    assert result.message.parsed.mountains[1].name == "Dykh-Tau"
+    assert result.message.parsed.mountains[1].elevation_m == 5205
+
+    # Content holds the raw JSON text; citations metadata still attached
+    assert isinstance(result.message.content, str)
+    assert (
+        json.loads(result.message.content)["mountains"][1]["name"] == "Dykh-Tau"
+    )
+    assert result.message.metadata["provider"] == "perplexity"
+    assert result.message.metadata["citations"][0]["url"] == (
+        "https://visiteurope.com/experiences/tallest-peaks-europe"
+    )
+    assert result.metadata.input_tokens == 5054
+    assert result.metadata.output_tokens == 43
+    assert result.metadata.model_slug == "fast"
+    assert result.metadata.stop_reason == StopReason.STOP
+
+
+@pytest.mark.asyncio
+async def test_perplexity_structured_loose_parse_rescue(pplx_env):
+    """Prose-wrapped JSON is rescued by first-{ to last-} extraction (AC7)."""
+    fixture = load_pplx_fixture("perplexity_agent_json_schema.json")
+    raw = fixture["output"][1]["content"][0]["text"]
+    fixture["output"][1]["content"][0]["text"] = (
+        f"Sure! Here are the two tallest mountains in Europe:\n{raw}\n"
+        "Let me know if you need anything else."
+    )
+    client, _ = make_mock_client(fixture)
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            UserMessage(
+                content="List the two tallest mountains in Europe by elevation."
+            )
+        ],
+        response_model=MountainList,
+        output_type="structured_response",
+    )
+    result = await client.query(request)
+    assert isinstance(result.message.parsed, MountainList)
+    assert result.message.parsed.mountains[0].name == "Mount Elbrus"
+
+
+@pytest.mark.asyncio
+async def test_perplexity_structured_unresolvable_raises_with_raw_text(pplx_env):
+    """Unresolvable text -> ValueError containing the raw text (AC7)."""
+    fixture = load_pplx_fixture("perplexity_agent_json_schema.json")
+    fixture["output"][1]["content"][0]["text"] = "I cannot produce JSON for that."
+    client, _ = make_mock_client(fixture)
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            UserMessage(
+                content="List the two tallest mountains in Europe by elevation."
+            )
+        ],
+        response_model=MountainList,
+        output_type="structured_response",
+    )
+    with pytest.raises(ValueError, match="I cannot produce JSON for that"):
+        await client.query(request)
+
+
+def test_perplexity_structured_requires_response_model(pplx_env):
+    """structured_response without a response_model -> ValueError pre-flight."""
+    client, _ = make_mock_client(
+        load_pplx_fixture("perplexity_agent_json_schema.json")
+    )
+    request = make_pplx_request(model="fast", output_type="structured_response")
+    with pytest.raises(
+        ValueError, match="structured_response requires a response_model"
+    ):
+        client._convert_request(request)
+
+
 # --- end of Perplexity section ---
 
 

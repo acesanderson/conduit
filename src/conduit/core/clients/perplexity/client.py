@@ -18,6 +18,7 @@ from conduit.domain.result.response import GenerationResponse
 from conduit.domain.result.response_metadata import ResponseMetadata, StopReason
 from conduit.domain.message.message import AssistantMessage
 from conduit.domain.message.role import Role
+from pydantic import BaseModel, ValidationError
 from typing import TYPE_CHECKING, override, Any
 import httpx
 import json
@@ -398,93 +399,63 @@ class PerplexityClient(Client):
             metadata=metadata,
         )
 
+    @staticmethod
+    def _parse_structured(text: str, model_cls: type[BaseModel]) -> BaseModel:
+        """
+        Parse the message text as JSON into model_cls. On failure, rescue
+        with a loose parse (first '{' to last '}') before giving up.
+        Unresolvable text raises ValueError containing the raw text.
+        """
+        try:
+            return model_cls.model_validate(json.loads(text))
+        except (json.JSONDecodeError, ValidationError) as first_error:
+            start = text.find("{")
+            end = text.rfind("}")
+            if start != -1 and end > start:
+                try:
+                    return model_cls.model_validate(
+                        json.loads(text[start : end + 1])
+                    )
+                except (json.JSONDecodeError, ValidationError):
+                    pass
+            raise ValueError(
+                f"Could not parse structured response into "
+                f"{model_cls.__name__}. Raw text: {text!r}"
+            ) from first_error
+
     async def _generate_structured_response(
         self, request: GenerationRequest
-    ) -> GenerationResponse:
+    ) -> GenerationResult:
         """
-        Generate a structured response using Perplexity's function calling.
-        Also extracts citations from search_results into metadata.
-
-        Returns:
-            - GenerationResponse object with parsed structured data in AssistantMessage.parsed
+        Generate a structured response via POST /v1/agent with native
+        json_schema response_format. Parses the JSON message text into
+        request.params.response_model (loose-parse rescue on failure).
+        Citations go to message.metadata as in the text path.
         """
         payload = self._convert_request(request)
-        payload_dict = payload.model_dump(exclude_none=True)
-
-        # The OpenAI SDK rejects these if passed as top-level kwargs.
-        pplx_params = {
-            "return_citations",
-            "return_images",
-            "return_related_questions",
-            "search_recency_filter",
-            "search_domain_filter",
-        }
-
-        extra_body = {}
-        for param in list(payload_dict.keys()):
-            if param in pplx_params:
-                extra_body[param] = payload_dict.pop(param)
-
-        if extra_body:
-            payload_dict["extra_body"] = extra_body
-
-        # Track timing
         start_time = time.time()
+        data = await self._post_agent(payload)
 
-        # Make the API call with function calling using instructor client
-        (
-            user_obj,
-            completion,
-        ) = await self._client.chat.completions.create_with_completion(
-            response_model=request.params.response_model, **payload_dict
-        )
+        stop_reason = self._stop_reason(data)
+        raw_text = self._extract_answer(data)
+        citations = self._extract_citations(data)
 
-        # Assemble response metadata
-        duration = (time.time() - start_time) * 1000  # Convert to milliseconds
-        model_stem = completion.model
-        input_tokens = completion.usage.prompt_tokens
-        output_tokens = completion.usage.completion_tokens
+        model_cls = request.params.response_model
+        parsed = self._parse_structured(raw_text, model_cls)
 
-        # Determine stop reason
-        stop_reason = StopReason.STOP
-        if hasattr(completion.choices[0], "finish_reason"):
-            finish_reason = completion.choices[0].finish_reason
-            if finish_reason == "length":
-                stop_reason = StopReason.LENGTH
-
-        # Extract citations from Perplexity response
-        citations_raw = (
-            completion.search_results if hasattr(completion, "search_results") else []
-        )
-
-        citations = [
-            {
-                "title": c.get("title", ""),
-                "url": c.get("url", ""),
-                "source": c.get("source", ""),
-                "date": c.get("date", ""),
-            }
-            for c in citations_raw
-        ]
-
-        # Create AssistantMessage with parsed structured data
-        # Citations stored in metadata to avoid polluting the content or parsed object
+        usage = data.get("usage") or {}
         assistant_message = AssistantMessage(
-            content=completion.choices[0].message.content,
-            parsed=user_obj,
+            content=raw_text,
+            parsed=parsed,
             metadata={"citations": citations, "provider": "perplexity"},
         )
-
-        # Create ResponseMetadata
         metadata = ResponseMetadata(
-            duration=duration,
-            model_slug=model_stem,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
+            duration=(time.time() - start_time) * 1000,
+            model_slug=request.params.model,
+            input_tokens=usage.get("input_tokens", 0),
+            output_tokens=usage.get("output_tokens", 0),
             stop_reason=stop_reason,
         )
-
-        # Create and return Response
         return GenerationResponse(
             message=assistant_message,
             request=request,
