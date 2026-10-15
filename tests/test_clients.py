@@ -3,6 +3,7 @@ from conduit.core.clients.openai.client import OpenAIClient
 from conduit.core.clients.google.client import GoogleClient
 from conduit.core.clients.ollama.client import OllamaClient
 from conduit.core.clients.perplexity.client import PerplexityClient
+from conduit.core.clients.perplexity.payload import PerplexityPayload
 from conduit.core.clients.anthropic.client import AnthropicClient
 from conduit.utils.progress.verbosity import Verbosity
 from conduit.domain.request.request import GenerationRequest
@@ -948,6 +949,47 @@ def test_perplexity_fixtures_load():
 
     error = load_pplx_fixture("perplexity_agent_error_400.json")
     assert error["error"]["message"]
+
+
+def test_perplexity_payload_full_body():
+    """PerplexityPayload carries the Agent API request body fields."""
+    payload = PerplexityPayload(
+        preset="fast",
+        input="What is the capital of France?",
+        instructions="You are terse.",
+        temperature=0.3,
+        top_p=0.9,
+        max_output_tokens=500,
+        tools=[
+            {
+                "type": "web_search",
+                "filters": {"search_domain_filter": ["example.com"]},
+            }
+        ],
+        response_format={
+            "type": "json_schema",
+            "json_schema": {"name": "X", "schema": {}},
+        },
+    )
+    body = payload.model_dump(exclude_none=True)
+    assert body["preset"] == "fast"
+    assert body["input"] == "What is the capital of France?"
+    assert body["instructions"] == "You are terse."
+    assert body["temperature"] == 0.3
+    assert body["top_p"] == 0.9
+    assert body["max_output_tokens"] == 500
+    assert "max_tokens" not in body
+    assert body["tools"][0]["type"] == "web_search"
+    assert body["tools"][0]["filters"]["search_domain_filter"] == ["example.com"]
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["name"] == "X"
+
+
+def test_perplexity_payload_minimal_body():
+    """Only preset and input are required; everything else is optional."""
+    payload = PerplexityPayload(preset="low", input="hi")
+    body = payload.model_dump(exclude_none=True)
+    assert body == {"preset": "low", "input": "hi"}
 
 
 # --- end of Perplexity section ---
