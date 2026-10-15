@@ -30,6 +30,7 @@ dependencies = [
     # Web/HTTP
     "headwater_api",
     "headwater_client",
+    "httpx",
     "siphon_api",
     "siphon_server",
     # Dev tools

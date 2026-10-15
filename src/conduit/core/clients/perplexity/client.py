@@ -18,13 +18,11 @@ from conduit.domain.result.response import GenerationResponse
 from conduit.domain.result.response_metadata import ResponseMetadata, StopReason
 from conduit.domain.message.message import AssistantMessage
 from conduit.domain.message.role import Role
-from openai import AsyncOpenAI, AsyncStream
 from typing import TYPE_CHECKING, override, Any
-import instructor
-from instructor import Instructor
+import httpx
+import json
 import os
 import time
-import json
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,22 +55,18 @@ class PerplexityClient(Client):
     """
 
     def __init__(self):
-        instructor_client, raw_client = self._initialize_client()
-        self._client: Instructor = instructor_client
-        self._raw_client: AsyncOpenAI = raw_client
+        self._client: httpx.AsyncClient = self._initialize_client()
 
-    def _initialize_client(self) -> tuple[Instructor, AsyncOpenAI]:
+    def _initialize_client(self) -> httpx.AsyncClient:
         """
-        Creates both raw and instructor-wrapped clients.
-        Raw client for standard completions, Instructor for structured responses.
-        Uses instructor.from_perplexity() for Perplexity-specific handling.
+        Plain httpx client for POST /v1/agent with Bearer auth.
+        600s timeout: high/xhigh presets run long agentic loops.
         """
-        raw_client = AsyncOpenAI(
-            api_key=self._get_api_key(),
+        return httpx.AsyncClient(
             base_url="https://api.perplexity.ai",
+            headers={"Authorization": f"Bearer {self._get_api_key()}"},
+            timeout=600.0,
         )
-        instructor_client = instructor.from_perplexity(raw_client)
-        return instructor_client, raw_client
 
     def _get_api_key(self) -> str:
         api_key = os.getenv("PERPLEXITY_API_KEY")

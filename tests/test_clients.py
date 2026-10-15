@@ -1273,6 +1273,24 @@ def test_perplexity_adapter_non_text_rejected():
         convert_message_to_perplexity(msg)
 
 
+def test_perplexity_client_init_httpx(pplx_env):
+    """Client init builds an httpx.AsyncClient with Bearer auth + 600s timeout."""
+    client = PerplexityClient()
+    assert isinstance(client._client, httpx.AsyncClient)
+    assert str(client._client.base_url) == "https://api.perplexity.ai"
+    assert client._client.headers["authorization"] == "Bearer test-key"
+    assert client._client.timeout.read == 600.0
+
+
+def test_perplexity_missing_key_raises(monkeypatch):
+    """Missing PERPLEXITY_API_KEY -> the existing ValueError."""
+    monkeypatch.delenv("PERPLEXITY_API_KEY", raising=False)
+    with pytest.raises(
+        ValueError, match="PERPLEXITY_API_KEY environment variable not set"
+    ):
+        PerplexityClient()
+
+
 # --- end of Perplexity section ---
 
 
