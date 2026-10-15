@@ -47,6 +47,11 @@ PRESET_MAP: dict[str, str] = {
     "sonar-deep-research": "high",
 }
 
+# Output item types that carry citation results. `search_results` is what
+# the live API returns (verified 2026-10-14); `web_search` is accepted
+# defensively because the docs prose mentions it.
+CITATION_ITEM_TYPES = ("search_results", "web_search")
+
 
 class PerplexityClient(Client):
     """
@@ -262,94 +267,131 @@ class PerplexityClient(Client):
                     f"Unsupported output type: {request.params.output_type}"
                 )
 
+    async def _post_agent(self, payload: PerplexityPayload) -> dict[str, Any]:
+        """
+        POST the payload to /v1/agent and return the parsed JSON body.
+        Non-2xx -> ValueError with the API's error.message and status code.
+        """
+        body = payload.model_dump(exclude_none=True)
+        response = await self._client.post("/v1/agent", json=body)
+        if response.status_code >= 400:
+            try:
+                error_body = response.json()
+                message = (error_body.get("error") or {}).get("message", "")
+            except (json.JSONDecodeError, AttributeError):
+                message = response.text
+            raise ValueError(
+                f"Perplexity API error ({response.status_code}): {message}"
+            )
+        return response.json()
+
+    @staticmethod
+    def _stop_reason(data: dict[str, Any]) -> StopReason:
+        """
+        Map the Agent API's top-level `status` to a StopReason.
+        "completed" -> STOP; "incomplete" -> LENGTH only when
+        incomplete_details.reason == "max_output_tokens", else ERROR;
+        "failed" raises with the API error.
+        """
+        status = data.get("status")
+        if status == "completed":
+            return StopReason.STOP
+        if status == "incomplete":
+            details = data.get("incomplete_details") or {}
+            if details.get("reason") == "max_output_tokens":
+                return StopReason.LENGTH
+            return StopReason.ERROR
+        if status == "failed":
+            error = data.get("error") or {}
+            message = (
+                error.get("message") if isinstance(error, dict) else str(error)
+            )
+            raise ValueError(f"Perplexity API error (status=failed): {message}")
+        return StopReason.ERROR
+
+    @staticmethod
+    def _extract_answer(data: dict[str, Any]) -> str:
+        """
+        Answer text = last assistant `message` item's content[].text where
+        type == "output_text", joined. The raw JSON has no top-level
+        output_text field (that is an SDK convenience).
+        """
+        message_items = [
+            item
+            for item in data.get("output", [])
+            if item.get("type") == "message"
+            and item.get("role") == "assistant"
+        ]
+        if not message_items:
+            raise ValueError(
+                "Perplexity Agent API returned no assistant message item "
+                f"(status={data.get('status')!r}, error={data.get('error')!r})."
+            )
+        texts = [
+            part.get("text", "")
+            for part in message_items[-1].get("content", [])
+            if part.get("type") == "output_text"
+        ]
+        text = "".join(texts)
+        if not text.strip():
+            raise ValueError(
+                "Perplexity Agent API returned an assistant message "
+                "with empty text."
+            )
+        return text
+
+    @staticmethod
+    def _extract_citations(data: dict[str, Any]) -> list[dict[str, str]]:
+        """
+        Flatten results[] from all search_results / web_search output items
+        (multi-step presets may return several), dedupe by URL, normalize
+        to exactly {title, url, source, date}.
+        """
+        citations: list[dict[str, str]] = []
+        seen_urls: set[str] = set()
+        for item in data.get("output", []):
+            if item.get("type") not in CITATION_ITEM_TYPES:
+                continue
+            for result in item.get("results", []):
+                url = result.get("url") or ""
+                if url in seen_urls:
+                    continue
+                seen_urls.add(url)
+                citations.append(
+                    {
+                        "title": result.get("title") or "",
+                        "url": url,
+                        "source": result.get("source") or "",
+                        "date": result.get("date") or "",
+                    }
+                )
+        return citations
+
     async def _generate_text(self, request: GenerationRequest) -> GenerationResult:
         """
-        Generate text using Perplexity and return a GenerationResponse.
-        Extracts citations from search_results and stores them in MESSAGE METADATA.
-
-        Returns:
-            - GenerationResponse object for successful non-streaming requests
-            - AsyncStream object for streaming requests
+        Generate text via POST /v1/agent. Citations from search_results
+        items go to message.metadata; content stays plain text.
         """
         payload = self._convert_request(request)
-        payload_dict = payload.model_dump(exclude_none=True)
-
-        # The OpenAI SDK rejects these if passed as top-level kwargs.
-        pplx_params = {
-            "return_citations",
-            "return_images",
-            "return_related_questions",
-            "search_recency_filter",
-            "search_domain_filter",
-        }
-
-        extra_body = {}
-        for param in list(payload_dict.keys()):
-            if param in pplx_params:
-                extra_body[param] = payload_dict.pop(param)
-
-        if extra_body:
-            payload_dict["extra_body"] = extra_body
-
-        # Track timing
         start_time = time.time()
+        data = await self._post_agent(payload)
 
-        # Use the raw client for standard completions (to access citations)
-        result = await self._raw_client.chat.completions.create(**payload_dict)
+        stop_reason = self._stop_reason(data)  # raises on "failed"
+        answer = self._extract_answer(data)
+        citations = self._extract_citations(data)
 
-        # Handle streaming response
-        if isinstance(result, AsyncStream):
-            # For streaming, return the AsyncStream object directly
-            return result
-
-        # Assemble response metadata
-        duration = (time.time() - start_time) * 1000  # Convert to milliseconds
-        model_stem = result.model
-        input_tokens = result.usage.prompt_tokens
-        output_tokens = result.usage.completion_tokens
-
-        # Determine stop reason
-        stop_reason = StopReason.STOP
-        if hasattr(result.choices[0], "finish_reason"):
-            finish_reason = result.choices[0].finish_reason
-            if finish_reason == "length":
-                stop_reason = StopReason.LENGTH
-            elif finish_reason == "content_filter":
-                stop_reason = StopReason.CONTENT_FILTER
-
-        # Extract citations from Perplexity response
-        citations_raw = (
-            result.search_results if hasattr(result, "search_results") else []
-        )
-
-        # Normalize citations for metadata
-        citations = [
-            {
-                "title": c.get("title", ""),
-                "url": c.get("url", ""),
-                "source": c.get("source", ""),
-                "date": c.get("date", ""),
-            }
-            for c in citations_raw
-        ]
-
-        # Create AssistantMessage
-        # CRITICAL FIX: content is just the string. Citations go to metadata.
+        usage = data.get("usage") or {}
         assistant_message = AssistantMessage(
-            content=result.choices[0].message.content,
+            content=answer,
             metadata={"citations": citations, "provider": "perplexity"},
         )
-
-        # Create ResponseMetadata
         metadata = ResponseMetadata(
-            duration=duration,
-            model_slug=model_stem,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
+            duration=(time.time() - start_time) * 1000,
+            model_slug=request.params.model,
+            input_tokens=usage.get("input_tokens", 0),
+            output_tokens=usage.get("output_tokens", 0),
             stop_reason=stop_reason,
         )
-
-        # Create and return Response
         return GenerationResponse(
             message=assistant_message,
             request=request,

@@ -9,6 +9,7 @@ from conduit.core.clients.perplexity.message_adapter import (
     convert_message_to_perplexity,
     message_text,
 )
+from conduit.domain.result.response_metadata import StopReason
 from conduit.core.clients.anthropic.client import AnthropicClient
 from conduit.utils.progress.verbosity import Verbosity
 from conduit.domain.request.request import GenerationRequest
@@ -1289,6 +1290,158 @@ def test_perplexity_missing_key_raises(monkeypatch):
         ValueError, match="PERPLEXITY_API_KEY environment variable not set"
     ):
         PerplexityClient()
+
+
+@pytest.mark.asyncio
+async def test_perplexity_text_generation(pplx_env):
+    """Text path: POST /v1/agent, answer + citations + usage + stop reason."""
+    client, captured = make_mock_client(
+        load_pplx_fixture("perplexity_agent_text.json")
+    )
+    result = await client.query(make_pplx_request(model="fast"))
+
+    # Request: POST /v1/agent with Bearer auth and the exact body
+    assert captured["request"].url.path == "/v1/agent"
+    assert captured["request"].headers["authorization"] == "Bearer test-key"
+    sent = json.loads(captured["request"].content)
+    assert sent == {"preset": "fast", "input": "What is the capital of France?"}
+
+    # Answer = message item's content[].text (no top-level output_text field)
+    assert isinstance(result, GenerationResponse)
+    assert result.message.content == "Paris is the capital of France.[1]"
+    assert result.message.metadata["provider"] == "perplexity"
+
+    # Citations: 10 unique, exactly {title, url, source, date}
+    citations = result.message.metadata["citations"]
+    assert len(citations) == 10
+    for citation in citations:
+        assert set(citation.keys()) == {"title", "url", "source", "date"}
+    assert citations[0] == {
+        "title": "France | History, Maps, Flag, Population, Cities, Capital, & ...",
+        "url": "https://www.britannica.com/place/France",
+        "source": "web",
+        "date": "2026-06-10",
+    }
+    assert citations[2]["date"] == ""  # fixture result index 2 has null date
+
+    # Usage + metadata (model_slug = requested name, not the underlying model)
+    # NOTE: ResponseMetadata has no total_tokens field (spec: domain types
+    # unchanged) — do not assert on it.
+    assert result.metadata.input_tokens == 3015
+    assert result.metadata.output_tokens == 13
+    assert result.metadata.model_slug == "fast"
+    assert result.metadata.stop_reason == StopReason.STOP
+
+
+@pytest.mark.asyncio
+async def test_perplexity_alias_sonar_preset_and_slug(pplx_env):
+    """sonar alias sends preset=fast and keeps model_slug=sonar (AC2 unit)."""
+    client, captured = make_mock_client(
+        load_pplx_fixture("perplexity_agent_text.json")
+    )
+    result = await client.query(make_pplx_request(model="sonar"))
+    sent = json.loads(captured["request"].content)
+    assert sent["preset"] == "fast"
+    assert result.metadata.model_slug == "sonar"
+
+
+@pytest.mark.asyncio
+async def test_perplexity_citations_flatten_and_dedupe(pplx_env):
+    """Multiple search items (incl. web_search type) flatten + dedupe by URL."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["output"].insert(
+        1,
+        {
+            "type": "web_search",
+            "queries": ["second step"],
+            "results": [
+                {
+                    "title": "Dup",
+                    "url": "https://www.britannica.com/place/France",
+                    "date": "2026-06-10",
+                    "source": "web",
+                },
+                {
+                    "title": "New",
+                    "url": "https://new.example.com/paris",
+                    "date": "2026-01-01",
+                    "source": "web",
+                },
+            ],
+        },
+    )
+    client, _ = make_mock_client(fixture)
+    result = await client.query(make_pplx_request(model="fast"))
+    citations = result.message.metadata["citations"]
+    urls = [c["url"] for c in citations]
+    assert len(urls) == len(set(urls)) == 11  # 10 + 1 new; dup dropped
+    assert urls.count("https://www.britannica.com/place/France") == 1
+
+
+@pytest.mark.asyncio
+async def test_perplexity_4xx_error_includes_api_message(pplx_env):
+    """400 body -> ValueError with the API's error.message (AC8)."""
+    client, _ = make_mock_client(
+        load_pplx_fixture("perplexity_agent_error_400.json"), status=400
+    )
+    with pytest.raises(
+        ValueError, match=r"Perplexity API error \(400\): Unknown preset"
+    ):
+        await client.query(make_pplx_request(model="fast"))
+
+
+@pytest.mark.asyncio
+async def test_perplexity_status_failed_raises(pplx_env):
+    """status=failed -> ValueError carrying the API error message."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["status"] = "failed"
+    fixture["error"] = {"code": "server_error", "message": "Internal error"}
+    client, _ = make_mock_client(fixture)
+    with pytest.raises(ValueError, match="Internal error"):
+        await client.query(make_pplx_request(model="fast"))
+
+
+@pytest.mark.asyncio
+async def test_perplexity_incomplete_max_output_tokens_maps_to_length(pplx_env):
+    """incomplete + max_output_tokens -> StopReason.LENGTH, partial answer kept."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["status"] = "incomplete"
+    fixture["incomplete_details"] = {"reason": "max_output_tokens"}
+    client, _ = make_mock_client(fixture)
+    result = await client.query(make_pplx_request(model="fast"))
+    assert result.metadata.stop_reason == StopReason.LENGTH
+    assert result.message.content == "Paris is the capital of France.[1]"
+
+
+@pytest.mark.asyncio
+async def test_perplexity_incomplete_other_reason_maps_to_error(pplx_env):
+    """incomplete with any other reason -> StopReason.ERROR."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["status"] = "incomplete"
+    fixture["incomplete_details"] = {"reason": "content_filter"}
+    client, _ = make_mock_client(fixture)
+    result = await client.query(make_pplx_request(model="fast"))
+    assert result.metadata.stop_reason == StopReason.ERROR
+
+
+@pytest.mark.asyncio
+async def test_perplexity_no_message_item_raises(pplx_env):
+    """No assistant message item -> clear error (mirrors headwater EMPTY pattern)."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["output"] = [i for i in fixture["output"] if i["type"] != "message"]
+    client, _ = make_mock_client(fixture)
+    with pytest.raises(ValueError, match="no assistant message"):
+        await client.query(make_pplx_request(model="fast"))
+
+
+@pytest.mark.asyncio
+async def test_perplexity_empty_answer_raises(pplx_env):
+    """Whitespace-only answer text -> clear error."""
+    fixture = load_pplx_fixture("perplexity_agent_text.json")
+    fixture["output"][1]["content"][0]["text"] = "   "
+    client, _ = make_mock_client(fixture)
+    with pytest.raises(ValueError, match="empty text"):
+        await client.query(make_pplx_request(model="fast"))
 
 
 # --- end of Perplexity section ---
