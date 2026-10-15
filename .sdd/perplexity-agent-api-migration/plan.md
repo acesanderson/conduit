@@ -38,7 +38,7 @@
   - `Mountain(name: str, elevation_m: int)`, `MountainList(mountains: list[Mountain])` Pydantic models
   - end-of-section anchor line `# --- end of Perplexity section ---` (later tasks insert tests immediately above it)
 
-- [ ] Step 1: Write the failing test
+- [x] Step 1: Write the failing test
 
 The failing test is `test_perplexity_fixtures_load`, part of the new section that replaces the dead one. Replace the old Perplexity section (and add imports) with this exact script:
 
@@ -201,12 +201,12 @@ PYEOF
 
 Expected output: `Perplexity section replaced; imports updated`
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_fixtures"`
 Expected: FAIL — `test_perplexity_fixtures_load` errors with `FileNotFoundError: ... tests/fixtures/perplexity_agent_text.json` (fixtures do not exist yet).
 
-- [ ] Step 3: Write the fixture files
+- [x] Step 3: Write the fixture files
 
 Copy the two verified live probes (the `.sdd` copies are byte-identical to the `/tmp/opencode` probes, verified 2026-10-14) and author the 400-error fixture:
 
@@ -228,12 +228,12 @@ Create `tests/fixtures/perplexity_agent_error_400.json` with exactly this conten
 
 Fixture ground truth (for later assertions): `perplexity_agent_text.json` — `status: "completed"`, `output[0]` is `search_results` with 10 results (first: `title "France | History, Maps, Flag, Population, Cities, Capital, & ..."`, `url "https://www.britannica.com/place/France"`, `date "2026-06-10"`, `source "web"`; result index 2 has `date: null`), `output[1]` is the assistant `message` whose `content[0]` is `{"type": "output_text", "text": "Paris is the capital of France.[1]"}`; `usage.input_tokens == 3015`, `usage.output_tokens == 13`. `perplexity_agent_json_schema.json` — message text is `'{"mountains":[{"elevation_m":5642,"name":"Mount Elbrus"},{"elevation_m":5205,"name":"Dykh-Tau"}]}'`; `usage.input_tokens == 5054`, `usage.output_tokens == 43`; first citation url `https://visiteurope.com/experiences/tallest-peaks-europe`.
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_fixtures"`
 Expected: PASS — `1 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -251,7 +251,7 @@ git commit -m "test(perplexity): add Agent API fixtures; replace dead Sonar live
 - Consumes: nothing.
 - Produces: `PerplexityPayload` (Pydantic v2 `BaseModel`) with fields `preset: str`, `input: str | list[dict[str, Any]]`, `instructions: str | None = None`, `temperature: float | None = None`, `top_p: float | None = None`, `max_output_tokens: int | None = None`, `tools: list[dict[str, Any]] | None = None`, `response_format: dict[str, Any] | None = None`. Used by Task 3 (`_convert_request`) and Task 5 (`_post_agent`).
 
-- [ ] Step 1: Write the failing test
+- [x] Step 1: Write the failing test
 
 Insert above the anchor line `# --- end of Perplexity section ---` in `tests/test_clients.py`. Also add this import to the top import block (immediately after the existing line `from conduit.core.clients.perplexity.client import PerplexityClient`):
 
@@ -303,12 +303,12 @@ def test_perplexity_payload_minimal_body():
     assert body == {"preset": "low", "input": "hi"}
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_payload"`
 Expected: FAIL — both tests fail with `pydantic_core.ValidationError: 2 validation errors for PerplexityPayload / model: Field required / messages: Field required` (the current `PerplexityPayload(OpenAIPayload)` requires `model`/`messages`; it has `extra="allow"`, so the new-style `preset`/`input` fields are silently accepted as extra attributes rather than rejected).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 Replace the entire file `src/conduit/core/clients/perplexity/payload.py` with:
 
@@ -339,12 +339,12 @@ class PerplexityPayload(BaseModel):
 
 Note: `payload_base.py` imports `PerplexityPayload` by name only (type union) — no change needed there.
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_payload or perplexity_fixtures"`
 Expected: PASS — `3 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -367,7 +367,7 @@ git commit -m "feat(perplexity): Agent-API-shaped PerplexityPayload (preset/inpu
   - `convert_message_to_perplexity(message: Message) -> dict[str, Any]` — returns `{"type": "message", "role": <role str>, "content": <text>}`; raises `ValueError` for system messages
   - `PerplexityClient._convert_request(request: GenerationRequest) -> PerplexityPayload` — raises `NotImplementedError` when `request.params.stream` is true, `ValueError` for unknown model names, `ValueError` for unknown `client_params` keys, `ValueError` when no user/assistant messages remain, `ValueError` when `output_type == "structured_response"` and `response_model is None`
 
-- [ ] Step 1: Write the failing tests
+- [x] Step 1: Write the failing tests
 
 Add this import to the top import block of `tests/test_clients.py` (immediately after the `PerplexityPayload` import added in Task 2):
 
@@ -658,12 +658,12 @@ def test_perplexity_adapter_non_text_rejected():
 
 Note: `SystemMessage`, `TextContent`, `ImageContent`, `UserMessage` are imported at the top of `tests/test_clients.py`; `AssistantMessage` is added by Task 1's script (step 1b). `Frog` and `MountainList` are defined in the same file (`Frog` at module top, `MountainList` in Task 1's section).
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_preset or perplexity_body or perplexity_stream or perplexity_adapter"`
-Expected: FAIL — collection error: `ImportError: cannot import name 'PRESET_MAP' from 'conduit.core.clients.perplexity.client'` (the whole module fails to collect until the implementation lands).
+Expected: FAIL — collection error: `ImportError: cannot import name 'PRESET_MAP'` from 'conduit.core.clients.perplexity.client'` (the whole module fails to collect until the implementation lands).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 Edit `src/conduit/core/clients/perplexity/message_adapter.py` — replace the entire file with:
 
@@ -988,12 +988,12 @@ with:
         return payload
 ```
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_preset or perplexity_body or perplexity_stream or perplexity_adapter"`
 Expected: PASS — `21 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1012,7 +1012,7 @@ git commit -m "feat(perplexity): PRESET_MAP (9 names), text-only message adapter
 - Consumes: `PerplexityClient` class (Tasks 1-3).
 - Produces: `PerplexityClient._client: httpx.AsyncClient` with `base_url="https://api.perplexity.ai"`, header `Authorization: Bearer <key>`, `timeout=600.0`. `_raw_client` no longer exists after this task (the old generation paths referencing it are replaced in Tasks 5-6).
 
-- [ ] Step 1: Write the failing test
+- [x] Step 1: Write the failing test
 
 Insert above the anchor line `# --- end of Perplexity section ---`:
 
@@ -1035,12 +1035,12 @@ def test_perplexity_missing_key_raises(monkeypatch):
         PerplexityClient()
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_client_init or perplexity_missing_key"`
 Expected: FAIL — `test_perplexity_client_init_httpx` fails with `AssertionError` (`client._client` is an `Instructor` instance, not `httpx.AsyncClient`). `test_perplexity_missing_key_raises` passes (behavior unchanged).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 **Edit A** — `pyproject.toml`: in the `[project] dependencies` list, replace
 
@@ -1135,12 +1135,12 @@ cd /home/fishhouses/Brian_Code/conduit-project && uv sync
 
 Expected: uv resolves and finishes without installing new packages (httpx already satisfied).
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_client_init or perplexity_missing_key"`
 Expected: PASS — `2 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1164,7 +1164,7 @@ git commit -m "feat(perplexity): httpx.AsyncClient init (Bearer auth, 600s timeo
   - `PerplexityClient._extract_citations(data: dict[str, Any]) -> list[dict[str, str]]` — static; flatten + dedupe by URL; entries exactly `{title, url, source, date}`
   - working `_generate_text(request) -> GenerationResponse` (text path of `query()` is functional from this task)
 
-- [ ] Step 1: Write the failing tests
+- [x] Step 1: Write the failing tests
 
 Add this import to the top import block of `tests/test_clients.py` (after the `message_adapter` import added in Task 3):
 
@@ -1327,12 +1327,12 @@ async def test_perplexity_empty_answer_raises(pplx_env):
         await client.query(make_pplx_request(model="fast"))
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_text or perplexity_alias or perplexity_citations or perplexity_4xx or perplexity_status_failed or perplexity_incomplete or perplexity_no_message or perplexity_empty_answer"`
 Expected: FAIL — `test_perplexity_text_generation` fails with `AttributeError: 'PerplexityClient' object has no attribute '_raw_client'` (the old `_generate_text` still targets the removed OpenAI client).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 **Edit A** — add `CITATION_ITEM_TYPES` in `client.py`: immediately after the `PRESET_MAP` dict added in Task 3 (i.e. after the closing `}` of `PRESET_MAP` and before `class PerplexityClient(Client):`), insert:
 
@@ -1478,12 +1478,12 @@ CITATION_ITEM_TYPES = ("search_results", "web_search")
         )
 ```
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_text or perplexity_alias or perplexity_citations or perplexity_4xx or perplexity_status_failed or perplexity_incomplete or perplexity_no_message or perplexity_empty_answer"`
 Expected: PASS — `9 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1501,7 +1501,7 @@ git commit -m "feat(perplexity): _generate_text via POST /v1/agent with citation
 - Consumes: `_post_agent`, `_stop_reason`, `_extract_answer`, `_extract_citations` (Task 5); `payload.response_format` from `_convert_request` (Task 3).
 - Produces: `PerplexityClient._parse_structured(text: str, model_cls: type[BaseModel]) -> BaseModel` — static; raises `ValueError` containing the raw text when unresolvable. Working `_generate_structured_response(request) -> GenerationResponse` (from this task the full Perplexity client is functional).
 
-- [ ] Step 1: Write the failing tests
+- [x] Step 1: Write the failing tests
 
 Insert above the anchor line `# --- end of Perplexity section ---`:
 
@@ -1610,12 +1610,12 @@ def test_perplexity_structured_requires_response_model(pplx_env):
         client._convert_request(request)
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_structured"`
 Expected: FAIL — `test_perplexity_structured_response` fails with `AttributeError: 'AsyncClient' object has no attribute 'chat'` (the old instructor-based path runs against the httpx client from Task 4).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 **Edit A** — `client.py` imports: replace
 
@@ -1701,12 +1701,12 @@ import httpx
         )
 ```
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_structured"`
 Expected: PASS — `4 passed`
 
-- [ ] Step 5: Commit
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1724,7 +1724,7 @@ git commit -m "feat(perplexity): _generate_structured_response via native json_s
 - Consumes: the 9 names from `PRESET_MAP` (Task 3) — the block must contain exactly those names.
 - Produces: `ModelStore.models()["perplexity"] == ["fast", "low", "medium", "high", "xhigh", "sonar", "sonar-pro", "sonar-reasoning", "sonar-deep-research"]`; `ModelStore.get_client(<any of the 9>, "sdk")` returns a `PerplexityClient` (AC3).
 
-- [ ] Step 1: Write the failing tests
+- [x] Step 1: Write the failing tests
 
 Add this import to the top import block of `tests/test_clients.py` (after the `StopReason` import added in Task 5):
 
@@ -1771,12 +1771,12 @@ def test_perplexity_modelstore_dispatches_to_client(pplx_env, name):
     assert isinstance(client, PerplexityClient)
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_models_json or perplexity_modelstore_dispatches"`
 Expected: FAIL — `test_perplexity_models_json_block` fails with `AssertionError` (current block is `["sonar-deep-research", "sonar-reasoning", "sonar-pro", "sonar"]`); with `-x` the run stops there.
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 In `src/conduit/core/model/models/models.json`, replace
 
@@ -1805,12 +1805,16 @@ with:
   ],
 ```
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_models_json or perplexity_modelstore_dispatches"`
 Expected: PASS — `10 passed` (1 + 9 parametrized)
 
 - [ ] Step 5: Commit
+
+```bash
+cd /home/fishhouses/Brian_Code/conduit-project
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1829,7 +1833,7 @@ git commit -m "feat(perplexity): 9-name model surface in models.json (5 presets 
 - Consumes: nothing.
 - Produces: help strings — `--citations`: `"Print citations (Perplexity models; Google Gemini models via grounding)."`; `--domain`: `"Restrict Perplexity search to this domain (repeatable; Perplexity models only)."`; batch `--citations`: `"Enable web grounding and include citations (Perplexity models; Google Gemini models)."`
 
-- [ ] Step 1: Write the failing test
+- [x] Step 1: Write the failing test
 
 Insert above the anchor line `# --- end of Perplexity section ---`:
 
@@ -1860,12 +1864,12 @@ def test_perplexity_cli_help_strings():
     )
 ```
 
-- [ ] Step 2: Run test to verify it fails
+- [x] Step 2: Run test to verify it fails
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_cli_help"`
 Expected: FAIL — `test_perplexity_cli_help_strings` fails with `AssertionError` (current `--citations` help is `"Print citations (Perplexity sonar models; Google Gemini models via grounding)."`).
 
-- [ ] Step 3: Write the minimal implementation
+- [x] Step 3: Write the minimal implementation
 
 **Edit A** — `src/conduit/apps/cli/commands/base_commands.py:220`: replace
 
@@ -1903,12 +1907,16 @@ with:
     help="Enable web grounding and include citations (Perplexity models; Google Gemini models).",
 ```
 
-- [ ] Step 4: Run test to verify it passes
+- [x] Step 4: Run test to verify it passes
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity_cli_help"`
 Expected: PASS — `1 passed`
 
 - [ ] Step 5: Commit
+
+```bash
+cd /home/fishhouses/Brian_Code/conduit-project
+- [x] Step 5: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -1926,7 +1934,7 @@ git commit -m "fix(cli): Perplexity help text — 'Perplexity models' instead of
 - Consumes: `make_pplx_request`, `MountainList`, `PerplexityClient` (Tasks 1-4).
 - Produces: `test_perplexity_live_text`, `test_perplexity_live_structured`, `test_perplexity_live_alias_sonar` — each makes exactly one real API call when run with the key set; all skip otherwise. These run ONLY in Task 11's live verification (and for Brian self-serve), never per-task.
 
-- [ ] Step 1: Write the tests (the "implementation" here is the tests themselves)
+- [x] Step 1: Write the tests (the "implementation" here is the tests themselves)
 
 Add `import os` to the top import block of `tests/test_clients.py` (immediately after the added `import json` line, before `import httpx`):
 
@@ -2001,12 +2009,16 @@ async def test_perplexity_live_alias_sonar():
     assert result.metadata.model_slug == "sonar"
 ```
 
-- [ ] Step 2: Run the tests to verify they skip cleanly (no live call)
+- [x] Step 2: Run the tests to verify they skip cleanly (no live call)
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && env -u PERPLEXITY_API_KEY uv run pytest tests/test_clients.py -k "perplexity_live"`
 Expected: `3 skipped` (the `env -u` guarantees no accidental live call / credit spend). If a live run is wanted, it happens only in Task 11.
 
 - [ ] Step 3: Commit
+
+```bash
+cd /home/fishhouses/Brian_Code/conduit-project
+- [x] Step 3: Commit
 
 ```bash
 cd /home/fishhouses/Brian_Code/conduit-project
@@ -2024,7 +2036,7 @@ git commit -m "test(perplexity): live smoke tests (skipif without PERPLEXITY_API
 - Consumes: the 9-name surface (Task 7), preset semantics (Task 3), citations behavior (Task 5).
 - Produces: skill doc per spec Interface/Scope "Skill doc" items 1-7 — no remaining "BROKEN"/workaround language for Perplexity; 9-name table; preset guidance; dynamic-preset caveat; updated `--citations` row, "When to use which model" bullet, model-aliases table, env-var section; Gemini-grounded alternative kept; `sonar-pro` batch/pipe examples untouched (still valid via aliases).
 
-- [ ] Step 1: Run the verification to confirm the current (failing) state
+- [x] Step 1: Run the verification to confirm the current (failing) state
 
 Run:
 
@@ -2071,7 +2083,7 @@ PYEOF
 
 Expected: FAIL — `SKILL DOC CHECK FAILED:` listing `STILL PRESENT: 'is BROKEN until conduit migrates'`, `STILL PRESENT: '## Perplexity Agent API migration'`, `STILL PRESENT: 'Perplexity sonar models'`, `STILL PRESENT: '(sonar) models'`, and the `MISSING:` entries.
 
-- [ ] Step 2: Apply the six exact edits to `conduit/SKILL.md`
+- [x] Step 2: Apply the six exact edits to `conduit/SKILL.md`
 
 **Edit 1** — env-var section: replace
 
@@ -2231,12 +2243,16 @@ first-class model names (listed by `models -p perplexity`), not aliases.
 ---
 ```
 
-- [ ] Step 3: Re-run the verification
+- [x] Step 3: Re-run the verification
 
 Run the same script as Step 1.
 Expected: PASS — `SKILL DOC CHECK PASSED`
 
 - [ ] Step 4: Commit in the skills-project repo (stage ONLY `conduit/SKILL.md`)
+
+```bash
+cd /home/fishhouses/Brian_Code/skills-project
+- [x] Step 4: Commit in the skills-project repo (stage ONLY `conduit/SKILL.md`)
 
 ```bash
 cd /home/fishhouses/Brian_Code/skills-project
@@ -2254,22 +2270,22 @@ Expected: commit succeeds; `git status --short` shows only the pre-existing unre
 **Interfaces:**
 - Consumes: all of Tasks 1-10.
 
-- [ ] Step 1: Run the full Perplexity unit suite (scoped; no live calls)
+- [x] Step 1: Run the full Perplexity unit suite (scoped; no live calls)
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k "perplexity and not live"`
 Expected: PASS — `50 passed` (1 fixtures + 2 payload + 21 request-body/adapter/preset + 2 init + 9 text-path + 4 structured + 10 models/dispatch + 1 CLI help)
 
-- [ ] Step 2: Confirm live tests skip without a key (no credit spend)
+- [x] Step 2: Confirm live tests skip without a key (no credit spend)
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && env -u PERPLEXITY_API_KEY uv run pytest tests/test_clients.py -k "perplexity_live"`
 Expected: `3 skipped`
 
-- [ ] Step 3: Regression check on adjacent mocked CLI suites (no API calls)
+- [x] Step 3: Regression check on adjacent mocked CLI suites (no API calls)
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/cli/test_models_commands.py tests/cli/test_handle_citations.py tests/cli/test_citations_e2e.py tests/cli/test_batch_commands.py`
 Expected: PASS — `42 passed` (verified as the pre-change baseline on 2026-10-14)
 
-- [ ] Step 4: Ruff on changed files
+- [x] Step 4: Ruff on changed files
 
 Run:
 ```bash
