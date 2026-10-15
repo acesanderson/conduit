@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
     "--citations",
     is_flag=True,
     default=False,
-    help="Enable web grounding and include citations (Perplexity sonar models; Google Gemini models).",
+    help="Enable web grounding and include citations (Perplexity models; Google Gemini models).",
 )
 @click.argument("prompts", nargs=-1)
 @click.pass_context

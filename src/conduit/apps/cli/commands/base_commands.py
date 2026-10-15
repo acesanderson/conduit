@@ -217,7 +217,7 @@ class BaseCommands(CommandCollection):
             "--citations",
             is_flag=True,
             default=False,
-            help="Print citations (Perplexity sonar models; Google Gemini models via grounding).",
+            help="Print citations (Perplexity models; Google Gemini models via grounding).",
         )
         @click.option(
             "-D",
@@ -275,7 +275,7 @@ class BaseCommands(CommandCollection):
             "--domain",
             type=str,
             multiple=True,
-            help="Restrict Perplexity search to this domain (repeatable; sonar models only).",
+            help="Restrict Perplexity search to this domain (repeatable; Perplexity models only).",
         )
         @click.argument("query_input", nargs=-1)
         @click.pass_context

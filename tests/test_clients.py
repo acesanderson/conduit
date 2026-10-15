@@ -1585,6 +1585,32 @@ def test_perplexity_modelstore_dispatches_to_client(pplx_env, name):
     assert isinstance(client, PerplexityClient)
 
 
+def test_perplexity_cli_help_strings():
+    """Query/batch help text says 'Perplexity models', not 'sonar models'."""
+    from conduit.apps.cli.commands.base_commands import BaseCommands
+    from conduit.apps.cli.commands.batch_commands import batch_command
+
+    base = BaseCommands()
+    query_cmd = next(c for c in base._commands if c.name == "query")
+    citations_opt = next(o for o in query_cmd.params if o.name == "citations")
+    assert (
+        citations_opt.help
+        == "Print citations (Perplexity models; Google Gemini models via grounding)."
+    )
+    domain_opt = next(o for o in query_cmd.params if o.name == "domain")
+    assert (
+        domain_opt.help
+        == "Restrict Perplexity search to this domain (repeatable; Perplexity models only)."
+    )
+    batch_citations = next(
+        o for o in batch_command.params if o.name == "citations"
+    )
+    assert (
+        batch_citations.help
+        == "Enable web grounding and include citations (Perplexity models; Google Gemini models)."
+    )
+
+
 # --- end of Perplexity section ---
 
 
