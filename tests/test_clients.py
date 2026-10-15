@@ -4,6 +4,11 @@ from conduit.core.clients.google.client import GoogleClient
 from conduit.core.clients.ollama.client import OllamaClient
 from conduit.core.clients.perplexity.client import PerplexityClient
 from conduit.core.clients.perplexity.payload import PerplexityPayload
+from conduit.core.clients.perplexity.client import PRESET_MAP
+from conduit.core.clients.perplexity.message_adapter import (
+    convert_message_to_perplexity,
+    message_text,
+)
 from conduit.core.clients.anthropic.client import AnthropicClient
 from conduit.utils.progress.verbosity import Verbosity
 from conduit.domain.request.request import GenerationRequest
@@ -881,6 +886,7 @@ def make_pplx_request(
     stream: bool = False,
     system: str | None = None,
     temperature: float | None = None,
+    top_p: float | None = None,
     max_tokens: int | None = None,
 ) -> GenerationRequest:
     """Build a GenerationRequest for Perplexity unit tests."""
@@ -894,6 +900,7 @@ def make_pplx_request(
         stream=stream,
         system=system,
         temperature=temperature,
+        top_p=top_p,
         max_tokens=max_tokens,
     )
     options = ConduitOptions(project_name="test", verbosity=Verbosity.PROGRESS)
@@ -990,6 +997,280 @@ def test_perplexity_payload_minimal_body():
     payload = PerplexityPayload(preset="low", input="hi")
     body = payload.model_dump(exclude_none=True)
     assert body == {"preset": "low", "input": "hi"}
+
+
+def test_perplexity_preset_map_all_nines():
+    """All 9 model names map to the 5 Agent API presets (AC3, AC9)."""
+    assert PRESET_MAP == {
+        "fast": "fast",
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "sonar": "fast",
+        "sonar-pro": "fast",
+        "sonar-reasoning": "low",
+        "sonar-deep-research": "high",
+    }
+
+
+def test_perplexity_preset_map_unknown_model(pplx_env):
+    """A name outside the 9 is rejected with a clear ValueError."""
+    client = PerplexityClient()
+    request = make_pplx_request(model="llama-3.1-sonar-small-128k-online")
+    with pytest.raises(ValueError, match="Unknown Perplexity model"):
+        client._convert_request(request)
+
+
+def test_perplexity_body_single_user_string(pplx_env):
+    """Single plain user message, no system -> input is a plain string."""
+    client = PerplexityClient()
+    payload = client._convert_request(make_pplx_request(model="fast"))
+    body = payload.model_dump(exclude_none=True)
+    assert body == {
+        "preset": "fast",
+        "input": "What is the capital of France?",
+    }
+
+
+def test_perplexity_body_params_system_instructions(pplx_env):
+    """params.system -> top-level instructions; input becomes an item array."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(model="fast", system="You are a helpful assistant.")
+    )
+    body = payload.model_dump(exclude_none=True)
+    assert body == {
+        "preset": "fast",
+        "input": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": "What is the capital of France?",
+            }
+        ],
+        "instructions": "You are a helpful assistant.",
+    }
+
+
+def test_perplexity_body_history_system_message(pplx_env):
+    """A SystemMessage in the history also maps to instructions."""
+    client = PerplexityClient()
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            SystemMessage(content="You are terse."),
+            UserMessage(content="What is the capital of France?"),
+        ],
+    )
+    payload = client._convert_request(request)
+    body = payload.model_dump(exclude_none=True)
+    assert body["instructions"] == "You are terse."
+    assert body["input"] == [
+        {"type": "message", "role": "user", "content": "What is the capital of France?"}
+    ]
+    assert body["preset"] == "fast"
+
+
+def test_perplexity_body_system_and_history_combined(pplx_env):
+    """params.system wins; history system messages append after it."""
+    client = PerplexityClient()
+    request = make_pplx_request(
+        model="fast",
+        system="A",
+        messages=[
+            SystemMessage(content="B"),
+            UserMessage(content="What is the capital of France?"),
+        ],
+    )
+    payload = client._convert_request(request)
+    assert payload.instructions == "A\nB"
+
+
+def test_perplexity_body_history_items(pplx_env):
+    """Multi-turn history -> input array of typed message items."""
+    client = PerplexityClient()
+    request = make_pplx_request(
+        model="fast",
+        messages=[
+            UserMessage(content="Hi"),
+            AssistantMessage(content="Hello!"),
+            UserMessage(content="What is 2+2?"),
+        ],
+    )
+    payload = client._convert_request(request)
+    assert payload.instructions is None
+    assert payload.input == [
+        {"type": "message", "role": "user", "content": "Hi"},
+        {"type": "message", "role": "assistant", "content": "Hello!"},
+        {"type": "message", "role": "user", "content": "What is 2+2?"},
+    ]
+
+
+def test_perplexity_body_only_system_raises(pplx_env):
+    """A request with only system messages has nothing to send."""
+    client = PerplexityClient()
+    request = make_pplx_request(
+        model="fast", messages=[SystemMessage(content="only system")]
+    )
+    with pytest.raises(ValueError, match="no user or assistant messages"):
+        client._convert_request(request)
+
+
+def test_perplexity_body_domain_filter(pplx_env):
+    """search_domain_filter -> web_search tool entry (AC5)."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(
+            model="fast",
+            client_params={"search_domain_filter": ["example.com"]},
+        )
+    )
+    assert payload.tools == [
+        {"type": "web_search", "filters": {"search_domain_filter": ["example.com"]}}
+    ]
+
+
+def test_perplexity_body_recency_filter(pplx_env):
+    """search_recency_filter -> web_search tool entry."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(
+            model="fast", client_params={"search_recency_filter": "month"}
+        )
+    )
+    assert payload.tools == [
+        {"type": "web_search", "filters": {"search_recency_filter": "month"}}
+    ]
+
+
+def test_perplexity_body_domain_and_recency(pplx_env):
+    """Both filters merge into one web_search tool entry."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(
+            model="fast",
+            client_params={
+                "search_domain_filter": ["a.com"],
+                "search_recency_filter": "week",
+            },
+        )
+    )
+    assert payload.tools == [
+        {
+            "type": "web_search",
+            "filters": {
+                "search_domain_filter": ["a.com"],
+                "search_recency_filter": "week",
+            },
+        }
+    ]
+
+
+def test_perplexity_body_return_citations_ignored(pplx_env):
+    """return_citations is accepted but ignored; search always returns."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(model="fast", client_params={"return_citations": True})
+    )
+    body = payload.model_dump(exclude_none=True)
+    assert "return_citations" not in body
+    assert "tools" not in body
+
+
+def test_perplexity_body_invalid_client_param(pplx_env):
+    """Unknown client_params keys are still rejected."""
+    client = PerplexityClient()
+    request = make_pplx_request(model="fast", client_params={"bogus": 1})
+    with pytest.raises(ValueError, match="Invalid client_param 'bogus'"):
+        client._convert_request(request)
+
+
+def test_perplexity_body_max_output_tokens_rename(pplx_env):
+    """DTO max_tokens -> API max_output_tokens (AC: rename)."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(model="fast", temperature=0.3, top_p=0.9, max_tokens=500)
+    )
+    body = payload.model_dump(exclude_none=True)
+    assert body["max_output_tokens"] == 500
+    assert "max_tokens" not in body
+    assert body["temperature"] == 0.3
+    assert body["top_p"] == 0.9
+
+
+def test_perplexity_body_structured_response_format(pplx_env):
+    """structured_response -> json_schema response_format from response_model."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(
+            model="fast",
+            response_model=Frog,
+            output_type="structured_response",
+        )
+    )
+    rf = payload.response_format
+    assert rf["type"] == "json_schema"
+    assert rf["json_schema"]["name"] == "Frog"
+    assert rf["json_schema"]["schema"] == Frog.model_json_schema()
+    assert "strict" not in rf["json_schema"]
+
+
+def test_perplexity_body_structured_nested_no_strict(pplx_env):
+    """Nested models emit $defs; strict is omitted (strict would reject them)."""
+    client = PerplexityClient()
+    payload = client._convert_request(
+        make_pplx_request(
+            model="fast",
+            response_model=MountainList,
+            output_type="structured_response",
+        )
+    )
+    schema = payload.response_format["json_schema"]["schema"]
+    assert "$defs" in schema
+    assert "strict" not in payload.response_format["json_schema"]
+
+
+def test_perplexity_stream_not_implemented(pplx_env):
+    """stream=True -> NotImplementedError with a clear message."""
+    client = PerplexityClient()
+    with pytest.raises(NotImplementedError, match="Streaming is not supported"):
+        client._convert_request(make_pplx_request(model="fast", stream=True))
+
+
+def test_perplexity_adapter_text_item():
+    """User/assistant messages become typed Agent API input items."""
+    item = convert_message_to_perplexity(UserMessage(content="Hi"))
+    assert item == {"type": "message", "role": "user", "content": "Hi"}
+    item = convert_message_to_perplexity(AssistantMessage(content="Hello!"))
+    assert item == {"type": "message", "role": "assistant", "content": "Hello!"}
+
+
+def test_perplexity_adapter_text_content_blocks():
+    """TextContent blocks are joined; plain strings pass through."""
+    msg = UserMessage(
+        content=[TextContent(text="part one"), TextContent(text="part two")]
+    )
+    assert message_text(msg) == "part one\npart two"
+    assert message_text(UserMessage(content="plain")) == "plain"
+
+
+def test_perplexity_adapter_system_rejected():
+    """System messages map to instructions, not input items."""
+    with pytest.raises(ValueError, match="instructions"):
+        convert_message_to_perplexity(SystemMessage(content="sys"))
+
+
+def test_perplexity_adapter_non_text_rejected():
+    """Image/audio content blocks raise (Agent API input is text-only)."""
+    msg = UserMessage(
+        content=[
+            TextContent(text="look"),
+            ImageContent(url="https://example.com/cat.png"),
+        ]
+    )
+    with pytest.raises(ValueError, match="text-only"):
+        convert_message_to_perplexity(msg)
 
 
 # --- end of Perplexity section ---

@@ -1,7 +1,9 @@
 """
 For Perplexity models.
-NOTE: these use standard OpenAI SDK, the only difference in processing is that the response object has an extra 'citations' field.
-We treat citations as metadata attached to the message, ensuring the 'content' remains standard text.
+Uses the Perplexity Agent API (POST /v1/agent) over plain httpx.
+The response `output` array carries typed items: a `message` item (the
+answer) and `search_results` items (citations). Citations are attached as
+message metadata so `content` stays standard text.
 """
 
 from __future__ import annotations
@@ -10,10 +12,12 @@ from conduit.core.clients.payload_base import Payload
 from conduit.core.clients.perplexity.payload import PerplexityPayload
 from conduit.core.clients.perplexity.message_adapter import (
     convert_message_to_perplexity,
+    message_text,
 )
 from conduit.domain.result.response import GenerationResponse
 from conduit.domain.result.response_metadata import ResponseMetadata, StopReason
 from conduit.domain.message.message import AssistantMessage
+from conduit.domain.message.role import Role
 from openai import AsyncOpenAI, AsyncStream
 from typing import TYPE_CHECKING, override, Any
 import instructor
@@ -27,6 +31,23 @@ if TYPE_CHECKING:
     from conduit.domain.result.result import GenerationResult
     from conduit.domain.request.request import GenerationRequest
     from conduit.domain.message.message import Message
+
+
+# 9 model names -> the 5 Agent API presets. The 5 preset names are
+# first-class models; the 4 sonar* names are backward-compat tier aliases.
+# Presets are dynamic: the underlying model is Perplexity-managed and may
+# change at any time, so aliases select a tier, not a model.
+PRESET_MAP: dict[str, str] = {
+    "fast": "fast",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "sonar": "fast",
+    "sonar-pro": "fast",
+    "sonar-reasoning": "low",
+    "sonar-deep-research": "high",
+}
 
 
 class PerplexityClient(Client):
@@ -63,23 +84,31 @@ class PerplexityClient(Client):
     @override
     def _convert_message(self, message: Message) -> dict[str, Any]:
         """
-        Converts a single internal Message DTO into Perplexity's specific dictionary format.
-        Since Perplexity uses OpenAI spec, we delegate to the Perplexity adapter (which uses OpenAI).
+        Converts a single internal Message DTO into an Agent API input item.
+        System messages are not valid input items (they map to `instructions`).
         """
         return convert_message_to_perplexity(message)
 
     @override
     def _convert_request(self, request: GenerationRequest) -> Payload:
         """
-        Translates the internal generic Request DTO into the specific
-        dictionary parameters required by Perplexity's SDK (OpenAI-compatible).
-
-        Perplexity-specific parameters:
-        - return_citations: Enable citation return
-        - return_images: Enable image return
-        - search_recency_filter: Time-based filtering
+        Translates the internal generic Request DTO into the Agent API
+        request body (preset, input, instructions, temperature, top_p,
+        max_output_tokens, tools, response_format).
         """
-        # load client_params
+        if request.params.stream:
+            raise NotImplementedError(
+                "Streaming is not supported by the Perplexity Agent API client."
+            )
+
+        model_name = request.params.model
+        if model_name not in PRESET_MAP:
+            raise ValueError(
+                f"Unknown Perplexity model '{model_name}'. "
+                f"Valid names: {sorted(PRESET_MAP)}"
+            )
+        preset = PRESET_MAP[model_name]
+
         client_params = request.params.client_params or {}
         allowed_params = {
             "return_citations",
@@ -89,22 +118,81 @@ class PerplexityClient(Client):
         for param in client_params.keys():
             if param not in allowed_params:
                 raise ValueError(
-                    f"Invalid client_param '{param}' for PerplexityClient. Allowed params: {allowed_params}"
+                    f"Invalid client_param '{param}' for PerplexityClient. "
+                    f"Allowed params: {sorted(allowed_params)}"
                 )
-        # convert messages
-        converted_messages = self._convert_messages(request.messages)
-        # build payload
-        perplexity_payload = PerplexityPayload(
-            model=request.params.model,
-            messages=converted_messages,
+
+        # System guidance -> top-level `instructions` (docs-recommended).
+        # params.system wins; system messages in history append after it.
+        instructions: str | None = request.params.system
+        non_system_messages: list[Message] = []
+        for message in request.messages:
+            if message.role == Role.SYSTEM:
+                text = message_text(message)
+                instructions = (
+                    text if instructions is None else f"{instructions}\n{text}"
+                )
+            else:
+                non_system_messages.append(message)
+
+        if not non_system_messages:
+            raise ValueError(
+                "Perplexity request has no user or assistant messages to send."
+            )
+
+        # Single plain user message with no instructions -> `input` as a
+        # plain string. Anything else (history, instructions, complex
+        # content) -> `input` as an array of message items.
+        if (
+            instructions is None
+            and len(non_system_messages) == 1
+            and isinstance(non_system_messages[0].content, str)
+        ):
+            input_value: str | list[dict[str, Any]] = non_system_messages[0].content
+        else:
+            input_value = [
+                convert_message_to_perplexity(m) for m in non_system_messages
+            ]
+
+        # Search filters -> web_search tool entry (same param names as Sonar).
+        # `return_citations` is accepted but ignored: the Agent API always
+        # returns search results.
+        tools: list[dict[str, Any]] | None = None
+        filters: dict[str, Any] = {}
+        if client_params.get("search_domain_filter"):
+            filters["search_domain_filter"] = client_params["search_domain_filter"]
+        if client_params.get("search_recency_filter"):
+            filters["search_recency_filter"] = client_params["search_recency_filter"]
+        if filters:
+            tools = [{"type": "web_search", "filters": filters}]
+
+        payload = PerplexityPayload(
+            preset=preset,
+            input=input_value,
+            instructions=instructions,
             temperature=request.params.temperature,
             top_p=request.params.top_p,
-            max_tokens=request.params.max_tokens,
-            stream=request.params.stream,
-            # Perplexity-specific params
-            **client_params,
+            max_output_tokens=request.params.max_tokens,
+            tools=tools,
         )
-        return perplexity_payload
+
+        if request.params.output_type == "structured_response":
+            if request.params.response_model is None:
+                raise ValueError(
+                    "structured_response requires a response_model for Perplexity."
+                )
+            payload.response_format = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": request.params.response_model.__name__,
+                    # Deliberately no `strict`: Pydantic v2 emits $defs for
+                    # nested models and strict mode rejects them. `strict`
+                    # is optional in the Responses API.
+                    "schema": request.params.response_model.model_json_schema(),
+                },
+            }
+
+        return payload
 
     @override
     async def tokenize(self, model: str, payload: str | Sequence[Message]) -> int:
