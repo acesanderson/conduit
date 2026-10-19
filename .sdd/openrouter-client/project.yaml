@@ -1,0 +1,15 @@
+version: 1
+name: openrouter-client
+description: "Add OpenRouterClient (subclass of OpenAIClient) so conduit can query OpenRouter-hosted models — first model openrouter:mimo-v2.5 (xiaomi/mimo-v2.5) — via CLI and Python API"
+issue: null
+creator: brian
+priority: 2
+phase: PLAN
+blocked: false
+blocked_reason: null
+task_index: null
+task_total: null
+claimed_by: null
+claimed_at: null
+created: "2026-10-19T14:01:00Z"
+updated: "2026-10-19T19:23:26Z"
