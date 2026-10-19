@@ -706,7 +706,7 @@ Expected: commit created.
 - Consumes: `OPENROUTER_LIVE_KEY_SET`, `make_openrouter_request`, `Frog`, `ModelStore.get_client`, `OpenRouterClient` (Tasks 1–2).
 - Produces: acceptance evidence for AC1 (client-level), AC11, AC14.
 
-- [ ] Step 1: Append the live smoke tests
+- [x] Step 1: Append the live smoke tests
 
 Append exactly this to the END of `tests/test_clients.py`:
 
@@ -751,7 +751,7 @@ async def test_openrouter_live_structured():
     assert isinstance(result.message.parsed.name, str)
 ```
 
-- [ ] Step 2: Run the OpenRouter-scoped suite
+- [x] Step 2: Run the OpenRouter-scoped suite
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k openrouter`
 
@@ -760,7 +760,7 @@ Expected (with a real `OPENROUTER_API_KEY`): `21 passed` — the two live tests 
 
 **Deviation gate:** if `test_openrouter_live_structured` FAILS on a real call (e.g. instructor's default mode incompatible with MiMo), STOP and report exactly what failed and what you tried. The spec's fix — pinning an `instructor.Mode` in an `instructor_client` override — is a design change outside this plan and needs a spec-level decision.
 
-- [ ] Step 3: AC14 — full scoped suite + regression suites
+- [x] Step 3: AC14 — full scoped suite + regression suites
 
 Run all three; every one must be green:
 
@@ -778,7 +778,7 @@ cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/cli/test_m
 
 Expected: PASS on all three (live tests skip without the key).
 
-- [ ] Step 4: Commit
+- [x] Step 4: Commit
 
 Run:
 

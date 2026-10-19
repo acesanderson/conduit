@@ -2170,3 +2170,41 @@ def test_openrouter_modelstore_get_client():
 def test_openrouter_in_list_providers():
     """openrouter is a registered provider (models -p gate; AC13 pre-req)."""
     assert "openrouter" in ModelStore.list_providers()
+
+
+@pytest.mark.skipif(
+    not OPENROUTER_LIVE_KEY_SET, reason="OPENROUTER_API_KEY not set"
+)
+@pytest.mark.asyncio
+async def test_openrouter_live_text():
+    """LIVE (1 call, ~cents): text query via OpenRouter returns content (AC1)."""
+    client = ModelStore.get_client("openrouter:mimo-v2.5", "sdk")
+    assert isinstance(client, OpenRouterClient)
+    request = make_openrouter_request(
+        messages=[UserMessage(content="Reply with exactly: openrouter-ok")]
+    )
+    result = await client.query(request)
+    assert isinstance(result, GenerationResponse)
+    assert isinstance(result.message.content, str)
+    assert result.message.content.strip() == "openrouter-ok"
+    # OpenRouter reports the served slug (may carry a date suffix).
+    assert result.metadata.model_slug.startswith("xiaomi/mimo")
+
+
+@pytest.mark.skipif(
+    not OPENROUTER_LIVE_KEY_SET, reason="OPENROUTER_API_KEY not set"
+)
+@pytest.mark.asyncio
+async def test_openrouter_live_structured():
+    """LIVE (1 call, ~cents): structured query returns a parsed Frog (AC11)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request(
+        messages=[
+            UserMessage(content="Create a frog to delight me.")
+        ],
+        response_model=Frog,
+        output_type="structured_response",
+    )
+    result = await client.query(request)
+    assert isinstance(result.message.parsed, Frog)
+    assert isinstance(result.message.parsed.name, str)
