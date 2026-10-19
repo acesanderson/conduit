@@ -55,7 +55,8 @@ class AudioAsync:
         speed: float = 1.0,
     ) -> GenerationResponse:
         """
-        Models: gpt-4o-mini-tts, gpt-4o-tts
+        Models (OpenAI): tts-1, tts-1-hd, gpt-4o-mini-tts
+        Models (Google): gemini-3.8-flash-tts, gemini-3.8-flash-lite-tts
         """
         # Construct params
         client_params = {
@@ -80,7 +81,7 @@ class AudioAsync:
 
     async def analyze(self, prompt_str: str, audio: AudioInput) -> GenerationResponse:
         """
-        Models: gpt-4o-audio-preview
+        Models: gpt-audio-1.5
         """
         params = GenerationParams(
             output_type="text",
@@ -100,7 +101,7 @@ class AudioAsync:
         self, audio: str | bytes | AudioContent | Path
     ) -> GenerationResponse:
         """
-        Models: whisper-1
+        Models: gpt-transcribe, whisper-1
         """
         params = GenerationParams(
             output_type="transcription",
@@ -169,7 +170,7 @@ if __name__ == "__main__":
         print(result)
 
     def test_audio_analyze():
-        model = ModelAsync("gpt-4o-audio-preview")
+        model = ModelAsync("gpt-audio-1.5")
         audio = AudioAsync(model)
 
         async def _main():
@@ -183,7 +184,7 @@ if __name__ == "__main__":
         print(result)
 
     def test_audio_transcribe():
-        model = ModelAsync("whisper-1")
+        model = ModelAsync("gpt-transcribe")
         audio = AudioAsync(model)
 
         async def main():

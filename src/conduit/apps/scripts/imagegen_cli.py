@@ -12,19 +12,19 @@ from pathlib import Path
 from conduit.config import STATE_DIR
 from conduit.core.model.model_sync import ModelSync
 
-DEFAULT_MODEL = "gemini-2.5-flash-image"
+DEFAULT_MODEL = "gemini-nano-banana-2.1"
 IMAGEGEN_DIR = STATE_DIR / "imagegen"
 INDEX_FILE = IMAGEGEN_DIR / "index.json"
 MAX_HISTORY = 10
 
 IMAGEGEN_MODELS = [
-    ("imagegen", "dall-e-3 (alias)"),
-    ("dall-e-3", "OpenAI DALL-E 3"),
-    ("banana", "gemini-2.5-flash-image (alias)"),
-    ("google-imagen", "gemini-2.5-flash-image (alias)"),
-    ("gemini-2.5-flash-image", "Google Gemini — default"),
-    ("gemini-3-pro-image-preview", "Google Gemini — higher quality"),
-    ("imagen-4.0-generate-001", "Google Imagen 4 — Vertex AI credentials required"),
+    ("imagegen", "gpt-image-2.5-sunburst (alias)"),
+    ("gpt-image-2.5-flare", "OpenAI — speed"),
+    ("gpt-image-2.5-sunburst", "OpenAI — quality"),
+    ("banana", "gemini-nano-banana-2.1 (alias)"),
+    ("google-imagen", "gemini-nano-banana-2.1 (alias)"),
+    ("gemini-nano-banana-2.1", "Google Gemini — default"),
+    ("gemini-3-pro-image", "Google Gemini — higher quality"),
 ]
 
 

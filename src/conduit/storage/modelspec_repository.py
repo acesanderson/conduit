@@ -92,21 +92,29 @@ class ModelSpecRepository:
         """
         Run an async coroutine from sync code.
 
-        Resets the db_manager pool and lock after each asyncio.run() call so the
-        next invocation gets a fresh asyncpg pool in a fresh event loop. asyncpg
-        pools are bound to the event loop they were created in — without this
-        reset, the next asyncio.run() call would try to reuse a pool from the
-        closed event loop.
+        Closes the db_manager pool in the same event loop that created it,
+        then resets the pool and lock. asyncpg pools are bound to the event
+        loop they were created in — without the reset, the next asyncio.run()
+        call would try to reuse a pool from the closed event loop; without
+        the close, every call would leak a live connection pool on the server
+        (which exhausts Postgres max_connections after ~10 operations).
         """
+
+        async def _wrapped():
+            try:
+                return await coro
+            finally:
+                if db_manager._pool is not None:
+                    await db_manager._pool.close()
+                    db_manager._pool = None
+                    db_manager._lock = None
+
         try:
-            return asyncio.run(coro)
+            return asyncio.run(_wrapped())
         except Exception as exc:
             raise ModelSpecRepositoryError(
                 f"Postgres unavailable or operation failed: {exc}"
             ) from exc
-        finally:
-            db_manager._pool = None
-            db_manager._lock = None
 
     def initialize(self) -> None:
         """Create the model_specs table if it does not exist."""

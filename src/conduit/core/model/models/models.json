@@ -1,23 +1,18 @@
 {
   "anthropic": [
-    "claude-haiku-4-5-20251001",
-    "claude-3-5-haiku-20241022",
-    "claude-3-7-sonnet-20250219",
-    "claude-opus-4-6",
-    "claude-opus-4-7",
-    "claude-sonnet-4-20250514",
-    "claude-sonnet-4-6"
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-fable-5-1"
   ],
   "google": [
-    "gemini-3.5-flash",
-    "gemini-3.1-flash-lite",
-    "gemini-3.1-pro-preview",
-    "gemini-2.5-flash-image",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-4-argon",
+    "gemini-nano-banana-2.1",
     "gemini-3-pro-image",
-    "imagen-4.0-generate-001",
-    "gemini-3.1-flash-tts",
-    "gemini-2.5-flash-preview-tts",
-    "gemini-2.5-pro-preview-tts"
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts"
   ],
   "groq": [
     "llama3-8b-8192",
@@ -47,16 +42,12 @@
   "ollama": [],
   "llamacpp": [],
   "openai": [
-    "gpt-5",
-    "gpt-5-pro",
-    "gpt-5-mini",
-    "o3-mini",
-    "o3",
-    "gpt-4o",
-    "gpt-3.5-turbo",
-    "gpt-3.5-turbo-0125",
-    "dall-e-3",
-    "gpt-4o-audio",
-    "whisper-1"
+    "gpt-6-luna",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-image-2.5-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-audio-1.5",
+    "gpt-transcribe"
   ]
 }

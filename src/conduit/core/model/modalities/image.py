@@ -67,13 +67,11 @@ class ImageAsync:
         self,
         prompt_str: str,
         size: str = "1024x1024",
-        quality: Literal["standard", "hd"] = "standard",
-        style: Literal["vivid", "natural"] = "vivid",
+        quality: Literal["low", "medium", "high", "auto"] = "auto",
         n: int = 1,
-        response_format: Literal["url", "b64_json"] = "b64_json",
     ):
         """
-        Models: dall-e-2, dall-e-3
+        Models: gpt-image-2.5-flare, gpt-image-2.5-sunburst
         """
         from conduit.core.clients.openai.image_params import OpenAIImageParams
 
@@ -81,9 +79,7 @@ class ImageAsync:
         client_params = OpenAIImageParams(
             size=size,
             quality=quality,
-            style=style,
             n=n,
-            response_format=response_format,
         )
         params = GenerationParams(
             output_type="image",
@@ -128,19 +124,15 @@ class ImageSync:
         self,
         prompt_str: str,
         size: str = "1024x1024",
-        quality: Literal["standard", "hd"] = "standard",
-        style: Literal["vivid", "natural"] = "vivid",
+        quality: Literal["low", "medium", "high", "auto"] = "auto",
         n: int = 1,
-        response_format: Literal["url", "b64_json"] = "b64_json",
     ) -> GenerationResponse:
         return self._parent._run_sync(
             self._impl.generate(
                 prompt_str=prompt_str,
                 size=size,
                 quality=quality,
-                style=style,
                 n=n,
-                response_format=response_format,
             )
         )
 
@@ -155,17 +147,15 @@ if __name__ == "__main__":
     import asyncio
 
     def test_image_generate():
-        model = ModelAsync("dall-e-3")
+        model = ModelAsync("gpt-image-2.5-sunburst")
         image = ImageAsync(model)
 
         async def _main():
             response = await image.generate(
                 prompt_str="A los angeles beach babe smoking a joint, digital art",
                 size="1024x1024",
-                quality="hd",
-                style="vivid",
+                quality="high",
                 n=1,
-                response_format="b64_json",
             )
             return response
 

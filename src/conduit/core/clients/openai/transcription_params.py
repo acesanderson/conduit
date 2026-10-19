@@ -4,8 +4,9 @@ from enum import Enum
 
 
 class OpenAITranscriptionModel(str, Enum):
-    """Available Whisper models"""
+    """Available transcription models"""
 
+    GPT_TRANSCRIBE = "gpt-transcribe"
     WHISPER_1 = "whisper-1"
 
 
@@ -20,10 +21,11 @@ class OpenAITranscriptionResponseFormat(str, Enum):
 
 
 class OpenAITranscriptionParams(BaseModel):
-    """Parameters for OpenAI audio transcription (Whisper)"""
+    """Parameters for OpenAI audio transcription"""
 
     model: OpenAITranscriptionModel = Field(
-        default=OpenAITranscriptionModel.WHISPER_1, description="Whisper model to use"
+        default=OpenAITranscriptionModel.GPT_TRANSCRIBE,
+        description="Transcription model to use",
     )
     language: str | None = Field(
         default=None, description="ISO-639-1 language code (e.g., 'en', 'es', 'fr')"

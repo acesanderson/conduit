@@ -4,9 +4,11 @@ from enum import Enum
 
 
 class GoogleTTSVoice(str, Enum):
-    """Available voices for Google Gemini TTS"""
+    """Available voices for Google Gemini TTS (prebuilt voices verified
+    against gemini-3.8-flash-tts / gemini-3.8-flash-lite-tts; 'charlie'
+    is no longer offered)."""
+
     AOEDE = "aoede"
-    CHARLIE = "charlie"
     CHARON = "charon"
     FENRIR = "fenrir"
     KORE = "kore"
@@ -15,11 +17,18 @@ class GoogleTTSVoice(str, Enum):
 
 class GoogleTTSModel(str, Enum):
     """Available Google TTS models"""
-    GEMINI_2_5_FLASH_TTS = "gemini-2.5-flash-preview-tts"
+
+    GEMINI_3_8_FLASH_TTS = "gemini-3.8-flash-tts"
+    GEMINI_3_8_FLASH_LITE_TTS = "gemini-3.8-flash-lite-tts"
 
 
 class GoogleAudioFormat(str, Enum):
-    """Available audio formats"""
+    """Available audio formats.
+
+    Note: the native generateContent TTS path always returns WAV;
+    this enum is retained for caller compatibility.
+    """
+
     MP3 = "mp3"
     WAV = "wav"
     OPUS = "opus"
@@ -33,13 +42,13 @@ class GoogleAudioParams(BaseModel):
 
     voice: GoogleTTSVoice = Field(
         default=GoogleTTSVoice.AOEDE,
-        description="Voice to use for TTS"
+        description="Voice to use for TTS",
     )
     model: GoogleTTSModel = Field(
-        default=GoogleTTSModel.GEMINI_2_5_FLASH_TTS,
-        description="TTS model to use"
+        default=GoogleTTSModel.GEMINI_3_8_FLASH_TTS,
+        description="TTS model to use",
     )
     response_format: GoogleAudioFormat = Field(
-        default=GoogleAudioFormat.MP3,
-        description="Audio format for output"
+        default=GoogleAudioFormat.WAV,
+        description="Audio format (native TTS returns WAV regardless)",
     )

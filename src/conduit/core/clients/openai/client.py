@@ -103,7 +103,9 @@ class OpenAIClient(Client, ABC):
             messages=converted_messages,
             temperature=request.params.temperature,
             top_p=request.params.top_p,
-            max_tokens=request.params.max_tokens,
+            # gpt-6 family (and o-series) reject max_tokens; max_completion_tokens
+            # is accepted across the whole current catalog.
+            max_completion_tokens=request.params.max_tokens,
             stream=request.params.stream,
             tools=final_tools,
             parallel_tool_calls=parallel_tool_calls,
@@ -351,15 +353,15 @@ class OpenAIClient(Client, ABC):
 
         from openai import BadRequestError
 
-        # Call the images.generate endpoint
+        # Call the images.generate endpoint.
+        # gpt-image models reject DALL-E's style/response_format params and
+        # always return b64_json.
         try:
             response = await self.async_client.images.generate(
                 model=image_params.model.value,
                 prompt=prompt,
                 size=image_params.size.value,
                 quality=image_params.quality.value,
-                style=image_params.style.value,
-                response_format=image_params.response_format.value,
                 n=image_params.n,
             )
         except BadRequestError as e:

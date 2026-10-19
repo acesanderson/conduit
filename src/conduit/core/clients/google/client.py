@@ -770,7 +770,12 @@ class GoogleClient(Client):
 
     async def _generate_audio(self, request: GenerationRequest) -> GenerationResponse:
         """
-        Generate audio using Google's TTS API and return a GenerationResponse.
+        Generate audio using Google's TTS via the native generateContent API
+        and return a GenerationResponse.
+
+        Note: the OpenAI-compat /audio/speech endpoint does not serve the
+        Gemini TTS models (404), so we use the native path, which returns
+        WAV audio as inline data.
 
         Returns:
             - Response object with base64-encoded audio data
@@ -795,18 +800,44 @@ class GoogleClient(Client):
         ):
             audio_params = request.params.client_params["audio_params"]
 
-        # Call the audio.speech.create endpoint
-        response = await self.async_client.audio.speech.create(
+        from google import genai
+        from google.genai import types
+
+        native_client = genai.Client(api_key=self._get_api_key())
+        response = await native_client.aio.models.generate_content(
             model=audio_params.model.value,
-            voice=audio_params.voice.value,
-            input=text_input,
-            response_format=audio_params.response_format.value,
+            contents=text_input,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(
+                            voice_name=audio_params.voice.value,
+                        )
+                    )
+                ),
+            ),
         )
 
         duration = (time.time() - start_time) * 1000
 
+        # Extract audio bytes from inline data parts
+        audio_bytes = None
+        candidate = response.candidates[0] if response.candidates else None
+        content = candidate.content if candidate else None
+        parts = content.parts if content is not None else None
+        for part in parts or []:
+            inline_data = getattr(part, "inline_data", None)
+            if inline_data is not None:
+                audio_bytes = inline_data.data
+                break
+        if audio_bytes is None:
+            finish_reason = candidate.finish_reason if candidate else "UNKNOWN"
+            raise ValueError(
+                f"Google TTS returned no audio. Finish Reason: {finish_reason}."
+            )
+
         # Convert audio bytes to base64
-        audio_bytes = response.read()
         audio_base64 = base64.b64encode(audio_bytes).decode("utf-8")
 
         # Create AssistantMessage with audio data
