@@ -519,7 +519,7 @@ Expected: commit created; `git status --short` shows only `aliases.json` (user's
 - Consumes: `OpenRouterClient` (Task 1), `ModelStore` (`models`, `identify_provider`, `validate_model`, `get_client`, `list_providers`), `ProviderStore.get_all_providers` (reads providers.jsonl).
 - Produces: `openrouter:mimo-v2.5` resolvable across the registry (Task 3's live tests call `ModelStore.get_client("openrouter:mimo-v2.5", "sdk")`); `models` (no flag) renders an `OPENROUTER` header (Task 4).
 
-- [ ] Step 1: Append the failing wiring tests
+- [x] Step 1: Append the failing wiring tests
 
 Append exactly this to the END of `tests/test_clients.py`:
 
@@ -568,7 +568,7 @@ cd /home/fishhouses/Brian_Code/conduit-project && .venv/bin/python -c "import as
 
 Expected: `parses OK` and `16`
 
-- [ ] Step 2: Run tests to verify the new ones fail
+- [x] Step 2: Run tests to verify the new ones fail
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k openrouter`
 Expected: FAIL — `1 failed, 14 passed`. Addopts include `-x`, so execution stops at the first failure: `test_openrouter_models_json_block` fails with `KeyError: 'openrouter'` (tests run in file order — all 14 Task 1 tests pass first).
@@ -581,7 +581,7 @@ The remaining 4 new tests also fail (each for its own reason):
 
 To see all 5 failures at once (optional): add `--maxfail=10` to the command.
 
-- [ ] Step 3: Implement the four wiring edits
+- [x] Step 3: Implement the four wiring edits
 
 Run this single script (all four edits, with anchors + JSON validation):
 
@@ -670,12 +670,12 @@ PYEOF
 
 Expected: `1) models.json updated` … `4) modelstore.py updated`
 
-- [ ] Step 4: Run tests to verify they pass
+- [x] Step 4: Run tests to verify they pass
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k openrouter`
 Expected: PASS — `19 passed`.
 
-- [ ] Step 5: Regression check on model-store-adjacent suites
+- [x] Step 5: Regression check on model-store-adjacent suites
 
 The models.json / providers.jsonl / Provider-Literal changes touch shared data. Run the suites that exercise them (all mock-based, no keys/Postgres needed):
 
@@ -685,7 +685,7 @@ cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/storage/te
 
 Expected: PASS (all green). `test_modelspec_repository.py::test_modelstore_update_is_idempotent` reads `ModelStore.list_models()` dynamically, so the new model name doesn't break it; `test_models_commands.py` mocks `list_providers`.
 
-- [ ] Step 6: Commit
+- [x] Step 6: Commit
 
 Run:
 

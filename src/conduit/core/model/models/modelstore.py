@@ -367,6 +367,10 @@ class ModelStore:
             from conduit.core.clients.openai.client import OpenAIClient
 
             return OpenAIClient()
+        elif model_name in model_list["openrouter"]:
+            from conduit.core.clients.openrouter.client import OpenRouterClient
+
+            return OpenRouterClient()
         else:
             # Model not in any known provider list — assume local Ollama
             from conduit.core.clients.ollama.client import OllamaClient

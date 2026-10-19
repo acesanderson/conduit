@@ -49,5 +49,8 @@
     "gpt-image-2.5-sunburst",
     "gpt-audio-1.5",
     "gpt-transcribe"
+  ],
+  "openrouter": [
+    "openrouter:mimo-v2.5"
   ]
 }

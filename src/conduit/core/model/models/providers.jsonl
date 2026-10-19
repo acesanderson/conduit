@@ -3,3 +3,4 @@
 {"provider":"google","temperature_range":[0.0,1.0]}
 {"provider":"perplexity","temperature_range":"Not supported"}
 {"provider":"ollama","temperature_range":[0.0,1.0]}
+{"provider":"openrouter","temperature_range":[0.0,2.0]}

@@ -2131,3 +2131,42 @@ async def test_openrouter_mock_text_path(openrouter_env):
     assert "max_completion_tokens" not in body
     assert captured["request"].headers["Authorization"] == "Bearer test-key"
     assert captured["request"].headers["X-OpenRouter-Title"] == "conduit"
+
+
+def test_openrouter_models_json_block():
+    """models.json has an openrouter block with the MiMo conduit name (AC12)."""
+    models = ModelStore.models()
+    assert models["openrouter"] == ["openrouter:mimo-v2.5"]
+
+
+def test_openrouter_identify_provider():
+    """openrouter:mimo-v2.5 identifies as the openrouter provider (AC3)."""
+    assert ModelStore.identify_provider("openrouter:mimo-v2.5") == "openrouter"
+
+
+# Snapshot of the real (unpatched) validate_model classmethod, taken at
+# import time — the autouse mock_model_store_validation fixture replaces the
+# class attribute with a MagicMock for the duration of each test.
+_OR_REAL_VALIDATE_MODEL = ModelStore.__dict__["validate_model"].__func__
+
+
+def test_openrouter_validate_model():
+    """
+    Real (unmocked) validate_model accepts the openrouter name (AC4).
+    The autouse conftest fixture mocks ModelStore.validate_model to pass
+    through, so call the real classmethod implementation directly.
+    """
+    assert _OR_REAL_VALIDATE_MODEL(ModelStore, "openrouter:mimo-v2.5") == (
+        "openrouter:mimo-v2.5"
+    )
+
+
+def test_openrouter_modelstore_get_client():
+    """get_client dispatches the openrouter name to OpenRouterClient (AC2)."""
+    client = ModelStore.get_client("openrouter:mimo-v2.5", "sdk")
+    assert isinstance(client, OpenRouterClient)
+
+
+def test_openrouter_in_list_providers():
+    """openrouter is a registered provider (models -p gate; AC13 pre-req)."""
+    assert "openrouter" in ModelStore.list_providers()
