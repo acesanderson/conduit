@@ -40,7 +40,7 @@
   - `make_openrouter_request(model="openrouter:mimo-v2.5", messages=None, response_model=None, output_type="text", stream=False, temperature=None, top_p=None, max_tokens=None, tool_registry=None) -> GenerationRequest` (Task 3)
   - `make_openrouter_mock_client(fixture: dict) -> tuple[OpenRouterClient, dict]`
 
-- [ ] Step 1: Create the response fixture
+- [x] Step 1: Create the response fixture
 
 Create `tests/fixtures/openrouter_text.json` with exactly:
 
@@ -70,7 +70,7 @@ Create `tests/fixtures/openrouter_text.json` with exactly:
 
 This is a valid OpenAI-spec chat completion (shape verified against openai SDK 1.109.1 in this venv, 2026-10-19).
 
-- [ ] Step 2: Add the failing tests
+- [x] Step 2: Add the failing tests
 
 2a. Add the top-level import. Run:
 
@@ -350,12 +350,12 @@ cd /home/fishhouses/Brian_Code/conduit-project && .venv/bin/python -c "import as
 
 Expected: `parses OK` and `11`
 
-- [ ] Step 3: Run tests to verify they fail
+- [x] Step 3: Run tests to verify they fail
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k openrouter`
 Expected: FAIL — a collection error containing `ModuleNotFoundError: No module named 'conduit.core.clients.openrouter'` (the new top-level import fails because `client.py` doesn't exist yet). Non-zero exit.
 
-- [ ] Step 4: Implement the client
+- [x] Step 4: Implement the client
 
 Create `src/conduit/core/clients/openrouter/client.py` with exactly:
 
@@ -484,17 +484,17 @@ Notes:
 - No `__init__.py` in `openrouter/` (matches sibling sub-packages).
 - `async_client`/`_get_api_key` are deliberately NOT `@override`-decorated (the parent doesn't decorate them); `_convert_request`/`query` are (the parent does).
 
-- [ ] Step 5: Run tests to verify they pass
+- [x] Step 5: Run tests to verify they pass
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run pytest tests/test_clients.py -k openrouter`
 Expected: PASS — `14 passed` (11 test functions; the output-type test is parametrized ×3).
 
-- [ ] Step 6: Lint the new file
+- [x] Step 6: Lint the new file
 
 Run: `cd /home/fishhouses/Brian_Code/conduit-project && uv run ruff check src/conduit/core/clients/openrouter/client.py`
 Expected: `All checks passed!` (Do NOT run/fix lint on `openai/client.py` — its 3 findings are pre-existing and out of scope.)
 
-- [ ] Step 7: Commit
+- [x] Step 7: Commit
 
 Run:
 

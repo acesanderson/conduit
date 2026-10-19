@@ -3,6 +3,7 @@ from conduit.core.clients.openai.client import OpenAIClient
 from conduit.core.clients.google.client import GoogleClient
 from conduit.core.clients.ollama.client import OllamaClient
 from conduit.core.clients.perplexity.client import PerplexityClient
+from conduit.core.clients.openrouter.client import OpenRouterClient
 from conduit.core.clients.perplexity.payload import PerplexityPayload
 from conduit.core.clients.perplexity.client import PRESET_MAP
 from conduit.core.clients.perplexity.message_adapter import (
@@ -1886,3 +1887,247 @@ async def test_anthropic_metadata_structure(anthropic_text_request):
     assert isinstance(result.metadata.input_tokens, int)
     assert isinstance(result.metadata.output_tokens, int)
     assert result.metadata.stop_reason is not None
+
+
+####################
+# OpenRouter Fixtures
+####################
+
+
+OPENROUTER_LIVE_KEY_SET = bool(os.environ.get("OPENROUTER_API_KEY"))
+
+
+@pytest.fixture
+def openrouter_env(monkeypatch):
+    """Dummy OpenRouter API key; clears attribution overrides so defaults apply."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("OPENROUTER_APP_TITLE", raising=False)
+    monkeypatch.delenv("OPENROUTER_SITE_URL", raising=False)
+
+
+def load_openrouter_fixture(name: str) -> dict:
+    """Load an OpenRouter (OpenAI-spec) response fixture from tests/fixtures/."""
+    with open(PPLX_FIXTURES_DIR / name) as f:
+        return json.load(f)
+
+
+def make_openrouter_request(
+    model: str = "openrouter:mimo-v2.5",
+    messages: list | None = None,
+    response_model=None,
+    output_type: str = "text",
+    stream: bool = False,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    max_tokens: int | None = None,
+    tool_registry=None,
+) -> GenerationRequest:
+    """Build a GenerationRequest for OpenRouter unit tests."""
+    if messages is None:
+        messages = [UserMessage(content="What is the capital of France?")]
+    params = GenerationParams(
+        model=model,
+        output_type=output_type,
+        response_model=response_model,
+        stream=stream,
+        temperature=temperature,
+        top_p=top_p,
+        max_tokens=max_tokens,
+    )
+    options = ConduitOptions(
+        project_name="test",
+        verbosity=Verbosity.PROGRESS,
+        tool_registry=tool_registry,
+    )
+    return GenerationRequest(params=params, messages=messages, options=options)
+
+
+def make_openrouter_mock_client(
+    fixture: dict,
+) -> tuple[OpenRouterClient, dict]:
+    """
+    OpenRouterClient wired to an in-memory httpx transport that returns
+    `fixture` (an OpenAI-spec chat completion). The real _attribution_headers()
+    ride along. Captured request details land in the returned dict.
+    Pre-seeding the instance dict bypasses the async_client cached_property.
+    """
+    from openai import AsyncOpenAI
+
+    client = OpenRouterClient()
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(200, json=fixture)
+
+    client.__dict__["async_client"] = AsyncOpenAI(
+        api_key="test-key",
+        base_url="https://openrouter.ai/api/v1",
+        default_headers=client._attribution_headers(),
+        http_client=httpx.AsyncClient(
+            base_url="https://openrouter.ai/api/v1",
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+    return client, captured
+
+
+####################
+# OpenRouter Tests
+####################
+
+
+def test_openrouter_convert_request_slug_mapping(openrouter_env):
+    """openrouter:mimo-v2.5 maps to the xiaomi/mimo-v2.5 wire slug (AC5)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request()
+    payload = client._convert_request(request)
+    assert payload.model == "xiaomi/mimo-v2.5"
+
+
+def test_openrouter_convert_request_unknown_name_passthrough(openrouter_env):
+    """Conduit names not in the map pass through verbatim (router nature)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request(model="openrouter:some/future-model")
+    payload = client._convert_request(request)
+    assert payload.model == "openrouter:some/future-model"
+
+
+def test_openrouter_convert_request_max_tokens(openrouter_env):
+    """max_tokens is set from params; max_completion_tokens stays None (AC6)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request(max_tokens=64)
+    payload = client._convert_request(request)
+    assert payload.max_tokens == 64
+    assert payload.max_completion_tokens is None
+
+
+def test_openrouter_convert_request_temp_top_p_passthrough(openrouter_env):
+    """temperature and top_p pass through to the payload (AC7)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request(temperature=0.3, top_p=0.9)
+    payload = client._convert_request(request)
+    assert payload.temperature == 0.3
+    assert payload.top_p == 0.9
+
+
+def test_openrouter_convert_request_tools(openrouter_env):
+    """A populated tool_registry yields tools and parallel_tool_calls (AC7)."""
+    from typing import Annotated
+    from conduit.capabilities.tools.registry import ToolRegistry
+
+    async def get_weather(city: Annotated[str, "The city to look up"]) -> str:
+        """Get the current weather for a city."""
+        return "sunny"
+
+    # PEP 563 (module-level `from __future__ import annotations`) stores
+    # annotations as strings; Tool validation reads raw annotations, so
+    # materialize the real Annotated type for this test-local function.
+    get_weather.__annotations__ = {"city": Annotated[str, "The city to look up"]}
+
+    registry = ToolRegistry()
+    registry.register_function(get_weather)
+
+    client = OpenRouterClient()
+    request = make_openrouter_request(tool_registry=registry)
+    payload = client._convert_request(request)
+    assert payload.tools is not None
+    assert len(payload.tools) == 1
+    assert payload.tools[0]["function"]["name"] == "get_weather"
+    assert payload.parallel_tool_calls is True
+
+
+def test_openrouter_convert_request_no_tools_by_default(openrouter_env):
+    """No tool_registry: tools is None and parallel_tool_calls is None."""
+    client = OpenRouterClient()
+    request = make_openrouter_request()
+    payload = client._convert_request(request)
+    assert payload.tools is None
+    assert payload.parallel_tool_calls is None
+
+
+@pytest.mark.parametrize("output_type", ["image", "audio", "transcription"])
+async def test_openrouter_query_rejects_unsupported_output_types(
+    openrouter_env, output_type
+):
+    """image / audio / transcription raise ValueError (AC8)."""
+    client = OpenRouterClient()
+    request = make_openrouter_request(output_type=output_type)
+    with pytest.raises(ValueError, match="Unsupported output type"):
+        await client.query(request)
+
+
+def test_openrouter_construction_is_lazy_without_key(monkeypatch):
+    """OpenRouterClient() constructs without OPENROUTER_API_KEY (AC9)."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    client = OpenRouterClient()
+    assert isinstance(client, OpenRouterClient)
+
+
+def test_openrouter_async_client_missing_key_raises(monkeypatch):
+    """async_client without the key raises the standard ValueError (AC9)."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    client = OpenRouterClient()
+    with pytest.raises(
+        ValueError, match="OPENROUTER_API_KEY environment variable not set"
+    ):
+        _ = client.async_client
+
+
+def test_openrouter_async_client_base_url_and_title_header(openrouter_env):
+    """base_url points at OpenRouter; X-OpenRouter-Title defaults (AC10)."""
+    client = OpenRouterClient()
+    async_client = client.async_client
+    # str(base_url) carries a trailing slash on this SDK version — strip it.
+    assert str(async_client.base_url).rstrip("/") == "https://openrouter.ai/api/v1"
+    assert async_client.default_headers["X-OpenRouter-Title"] == "conduit"
+    assert "HTTP-Referer" not in async_client.default_headers
+
+
+def test_openrouter_attribution_headers_env_overrides(monkeypatch):
+    """OPENROUTER_APP_TITLE / OPENROUTER_SITE_URL override the defaults."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("OPENROUTER_APP_TITLE", "conduit-plan-test")
+    monkeypatch.setenv("OPENROUTER_SITE_URL", "https://brian.example.com")
+    client = OpenRouterClient()
+    headers = client._attribution_headers()
+    assert headers["X-OpenRouter-Title"] == "conduit-plan-test"
+    assert headers["HTTP-Referer"] == "https://brian.example.com"
+    assert (
+        client.async_client.default_headers["X-OpenRouter-Title"]
+        == "conduit-plan-test"
+    )
+    assert (
+        client.async_client.default_headers["HTTP-Referer"]
+        == "https://brian.example.com"
+    )
+
+
+@pytest.mark.asyncio
+async def test_openrouter_mock_text_path(openrouter_env):
+    """
+    Text path over an in-memory transport: the wire body carries the slug
+    and max_tokens (not max_completion_tokens); auth + title headers ride
+    along; the response parses into a GenerationResponse.
+    """
+    fixture = load_openrouter_fixture("openrouter_text.json")
+    client, captured = make_openrouter_mock_client(fixture)
+    request = make_openrouter_request(max_tokens=64)
+    result = await client.query(request)
+
+    assert isinstance(result, GenerationResponse)
+    assert result.message.content == "openrouter-ok"
+    assert result.metadata.model_slug == "xiaomi/mimo-v2.5"
+    assert result.metadata.input_tokens == 10
+    assert result.metadata.output_tokens == 5
+    assert result.metadata.stop_reason == StopReason.STOP
+
+    body = json.loads(captured["request"].content)
+    assert str(captured["request"].url) == (
+        "https://openrouter.ai/api/v1/chat/completions"
+    )
+    assert body["model"] == "xiaomi/mimo-v2.5"
+    assert body["max_tokens"] == 64
+    assert "max_completion_tokens" not in body
+    assert captured["request"].headers["Authorization"] == "Bearer test-key"
+    assert captured["request"].headers["X-OpenRouter-Title"] == "conduit"
