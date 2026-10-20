@@ -1,0 +1,21 @@
+{
+  "id": "gen-alphablue-mock-1",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "alphablue",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "alphablue-ok"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 10,
+    "completion_tokens": 5,
+    "total_tokens": 15
+  }
+}

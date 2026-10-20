@@ -4,6 +4,7 @@ from conduit.core.clients.google.client import GoogleClient
 from conduit.core.clients.ollama.client import OllamaClient
 from conduit.core.clients.perplexity.client import PerplexityClient
 from conduit.core.clients.openrouter.client import OpenRouterClient
+from conduit.core.clients.alphablue.client import AlphablueClient
 from conduit.core.clients.perplexity.payload import PerplexityPayload
 from conduit.core.clients.perplexity.client import PRESET_MAP
 from conduit.core.clients.perplexity.message_adapter import (
@@ -2208,3 +2209,251 @@ async def test_openrouter_live_structured():
     result = await client.query(request)
     assert isinstance(result.message.parsed, Frog)
     assert isinstance(result.message.parsed.name, str)
+
+
+####################
+# Alphablue Fixtures
+####################
+
+
+def _alphablue_probe(timeout: float = 2.0) -> bool:
+    """
+    True if the LiteLLM proxy is reachable (any HTTP response, including 500);
+    False on connection error / timeout (host down). A reachable-but-500
+    endpoint counts as reachable — the live tests then FAIL deliberately to
+    surface the known LiteLLM 500 issue (spec: never weaken the assertion).
+    """
+    try:
+        httpx.get("http://172.16.0.2:8086/v1/models", timeout=timeout)
+        return True
+    except httpx.HTTPError:
+        return False
+
+
+# Computed once at collection time. A down host is a fast connection-refused
+# (skip); a reachable host returns quickly (run the live tests).
+ALPHABLUE_LIVE_REACHABLE = _alphablue_probe()
+
+
+@pytest.fixture
+def alphablue_env(monkeypatch):
+    """Clear ALPHABLUE_API_KEY so the client's dummy-key default ('not-needed') applies."""
+    monkeypatch.delenv("ALPHABLUE_API_KEY", raising=False)
+
+
+def load_alphablue_fixture(name: str) -> dict:
+    """Load an Alphablue (OpenAI-spec) response fixture from tests/fixtures/."""
+    with open(PPLX_FIXTURES_DIR / name) as f:
+        return json.load(f)
+
+
+def make_alphablue_request(
+    model: str = "alphablue:alphablue",
+    messages: list | None = None,
+    response_model=None,
+    output_type: str = "text",
+    stream: bool = False,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    max_tokens: int | None = None,
+    tool_registry=None,
+) -> GenerationRequest:
+    """Build a GenerationRequest for Alphablue unit tests."""
+    if messages is None:
+        messages = [UserMessage(content="What is the capital of France?")]
+    params = GenerationParams(
+        model=model,
+        output_type=output_type,
+        response_model=response_model,
+        stream=stream,
+        temperature=temperature,
+        top_p=top_p,
+        max_tokens=max_tokens,
+    )
+    options = ConduitOptions(
+        project_name="test",
+        verbosity=Verbosity.PROGRESS,
+        tool_registry=tool_registry,
+    )
+    return GenerationRequest(params=params, messages=messages, options=options)
+
+
+def make_alphablue_mock_client(
+    fixture: dict,
+) -> tuple[AlphablueClient, dict]:
+    """
+    AlphablueClient wired to an in-memory httpx transport that returns
+    `fixture` (an OpenAI-spec chat completion). Captured request details land
+    in the returned dict. Pre-seeding the instance dict bypasses the
+    async_client cached_property. (No attribution headers — LAN endpoint.)
+    """
+    from openai import AsyncOpenAI
+
+    client = AlphablueClient()
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["request"] = request
+        return httpx.Response(200, json=fixture)
+
+    client.__dict__["async_client"] = AsyncOpenAI(
+        api_key="not-needed",
+        base_url="http://172.16.0.2:8086/v1",
+        http_client=httpx.AsyncClient(
+            base_url="http://172.16.0.2:8086/v1",
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+    return client, captured
+
+
+####################
+# Alphablue Tests
+####################
+
+
+def test_alphablue_convert_request_mapping(alphablue_env):
+    """alphablue:alphablue maps to the 'alphablue' wire ID (AC5)."""
+    client = AlphablueClient()
+    request = make_alphablue_request()
+    payload = client._convert_request(request)
+    assert payload.model == "alphablue"
+
+
+def test_alphablue_convert_request_unknown_name_passthrough(alphablue_env):
+    """Conduit names not in the map pass through verbatim (router nature, AC5)."""
+    client = AlphablueClient()
+    request = make_alphablue_request(model="alphablue:some-future-group")
+    payload = client._convert_request(request)
+    assert payload.model == "alphablue:some-future-group"
+
+
+def test_alphablue_convert_request_max_tokens(alphablue_env):
+    """max_tokens is set from params; max_completion_tokens stays None (AC6)."""
+    client = AlphablueClient()
+    request = make_alphablue_request(max_tokens=64)
+    payload = client._convert_request(request)
+    assert payload.max_tokens == 64
+    assert payload.max_completion_tokens is None
+
+
+def test_alphablue_convert_request_temp_top_p_passthrough(alphablue_env):
+    """temperature and top_p pass through to the payload (AC7)."""
+    client = AlphablueClient()
+    request = make_alphablue_request(temperature=0.3, top_p=0.9)
+    payload = client._convert_request(request)
+    assert payload.temperature == 0.3
+    assert payload.top_p == 0.9
+
+
+def test_alphablue_convert_request_tools(alphablue_env):
+    """A populated tool_registry yields tools and parallel_tool_calls (AC7)."""
+    from typing import Annotated
+    from conduit.capabilities.tools.registry import ToolRegistry
+
+    async def get_weather(city: Annotated[str, "The city to look up"]) -> str:
+        """Get the current weather for a city."""
+        return "sunny"
+
+    # PEP 563 (module-level `from __future__ import annotations`) stores
+    # annotations as strings; Tool validation reads raw annotations, so
+    # materialize the real Annotated type for this test-local function.
+    get_weather.__annotations__ = {"city": Annotated[str, "The city to look up"]}
+
+    registry = ToolRegistry()
+    registry.register_function(get_weather)
+
+    client = AlphablueClient()
+    request = make_alphablue_request(tool_registry=registry)
+    payload = client._convert_request(request)
+    assert payload.tools is not None
+    assert len(payload.tools) == 1
+    assert payload.tools[0]["function"]["name"] == "get_weather"
+    assert payload.parallel_tool_calls is True
+
+
+def test_alphablue_convert_request_no_tools_by_default(alphablue_env):
+    """No tool_registry: tools is None and parallel_tool_calls is None."""
+    client = AlphablueClient()
+    request = make_alphablue_request()
+    payload = client._convert_request(request)
+    assert payload.tools is None
+    assert payload.parallel_tool_calls is None
+
+
+@pytest.mark.parametrize("output_type", ["image", "audio", "transcription"])
+async def test_alphablue_query_rejects_unsupported_output_types(
+    alphablue_env, output_type
+):
+    """image / audio / transcription raise ValueError (AC8)."""
+    client = AlphablueClient()
+    request = make_alphablue_request(output_type=output_type)
+    with pytest.raises(ValueError, match="Unsupported output type"):
+        await client.query(request)
+
+
+def test_alphablue_construction_is_lazy_without_key(alphablue_env):
+    """AlphablueClient() constructs with no ALPHABLUE_API_KEY set (AC9)."""
+    client = AlphablueClient()
+    assert isinstance(client, AlphablueClient)
+
+
+def test_alphablue_async_client_no_key_succeeds_with_dummy(alphablue_env):
+    """
+    async_client with no ALPHABLUE_API_KEY succeeds — the LAN endpoint uses a
+    dummy key, so there is NO missing-key error (unlike cloud clients, AC9).
+    """
+    client = AlphablueClient()
+    async_client = client.async_client  # must NOT raise
+    assert async_client.api_key == "not-needed"
+
+
+def test_alphablue_async_client_base_url(alphablue_env):
+    """base_url points at the LiteLLM proxy (AC10)."""
+    client = AlphablueClient()
+    async_client = client.async_client
+    # str(base_url) carries a trailing slash on this SDK version — strip it.
+    assert str(async_client.base_url).rstrip("/") == "http://172.16.0.2:8086/v1"
+
+
+def test_alphablue_api_key_env_override(alphablue_env, monkeypatch):
+    """A set ALPHABLUE_API_KEY is used (enables a future LiteLLM key, AC11)."""
+    monkeypatch.setenv("ALPHABLUE_API_KEY", "xyz")
+    client = AlphablueClient()
+    assert client.async_client.api_key == "xyz"
+
+
+def test_alphablue_discover_models_raises(alphablue_env):
+    """discover_models raises NotImplementedError (single pinned group, AC12)."""
+    client = AlphablueClient()
+    with pytest.raises(NotImplementedError):
+        client.discover_models()
+
+
+@pytest.mark.asyncio
+async def test_alphablue_mock_text_path(alphablue_env):
+    """
+    Text path over an in-memory transport: the wire body carries the wire ID
+    'alphablue' and max_tokens (not max_completion_tokens); the dummy auth
+    header rides along; the response parses into a GenerationResponse.
+    """
+    fixture = load_alphablue_fixture("alphablue_text.json")
+    client, captured = make_alphablue_mock_client(fixture)
+    request = make_alphablue_request(max_tokens=64)
+    result = await client.query(request)
+
+    assert isinstance(result, GenerationResponse)
+    assert result.message.content == "alphablue-ok"
+    assert result.metadata.model_slug == "alphablue"
+    assert result.metadata.input_tokens == 10
+    assert result.metadata.output_tokens == 5
+    assert result.metadata.stop_reason == StopReason.STOP
+
+    body = json.loads(captured["request"].content)
+    assert str(captured["request"].url) == (
+        "http://172.16.0.2:8086/v1/chat/completions"
+    )
+    assert body["model"] == "alphablue"
+    assert body["max_tokens"] == 64
+    assert "max_completion_tokens" not in body
+    assert captured["request"].headers["Authorization"] == "Bearer not-needed"
