@@ -52,5 +52,8 @@
   ],
   "openrouter": [
     "openrouter:mimo-v2.5"
+  ],
+  "alphablue": [
+    "alphablue:alphablue"
   ]
 }

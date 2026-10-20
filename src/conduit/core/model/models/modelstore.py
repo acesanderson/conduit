@@ -371,6 +371,10 @@ class ModelStore:
             from conduit.core.clients.openrouter.client import OpenRouterClient
 
             return OpenRouterClient()
+        elif model_name in model_list["alphablue"]:
+            from conduit.core.clients.alphablue.client import AlphablueClient
+
+            return AlphablueClient()
         else:
             # Model not in any known provider list — assume local Ollama
             from conduit.core.clients.ollama.client import OllamaClient

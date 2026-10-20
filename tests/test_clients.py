@@ -2457,3 +2457,42 @@ async def test_alphablue_mock_text_path(alphablue_env):
     assert body["max_tokens"] == 64
     assert "max_completion_tokens" not in body
     assert captured["request"].headers["Authorization"] == "Bearer not-needed"
+
+
+def test_alphablue_models_json_block():
+    """models.json has an alphablue block with the conduit name (AC14)."""
+    models = ModelStore.models()
+    assert models["alphablue"] == ["alphablue:alphablue"]
+
+
+def test_alphablue_identify_provider():
+    """alphablue:alphablue identifies as the alphablue provider (AC3)."""
+    assert ModelStore.identify_provider("alphablue:alphablue") == "alphablue"
+
+
+# Snapshot of the real (unpatched) validate_model classmethod, taken at
+# import time — the autouse mock_model_store_validation fixture replaces the
+# class attribute with a MagicMock for the duration of each test.
+_AB_REAL_VALIDATE_MODEL = ModelStore.__dict__["validate_model"].__func__
+
+
+def test_alphablue_validate_model():
+    """
+    Real (unmocked) validate_model accepts the alphablue name (AC4).
+    The autouse conftest fixture mocks ModelStore.validate_model to pass
+    through, so call the real classmethod implementation directly.
+    """
+    assert _AB_REAL_VALIDATE_MODEL(ModelStore, "alphablue:alphablue") == (
+        "alphablue:alphablue"
+    )
+
+
+def test_alphablue_modelstore_get_client():
+    """get_client dispatches the alphablue name to AlphablueClient (AC2)."""
+    client = ModelStore.get_client("alphablue:alphablue", "sdk")
+    assert isinstance(client, AlphablueClient)
+
+
+def test_alphablue_in_list_providers():
+    """alphablue is a registered provider (models -p gate; AC16 pre-req, AC15)."""
+    assert "alphablue" in ModelStore.list_providers()
