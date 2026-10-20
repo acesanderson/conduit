@@ -2496,3 +2496,50 @@ def test_alphablue_modelstore_get_client():
 def test_alphablue_in_list_providers():
     """alphablue is a registered provider (models -p gate; AC16 pre-req, AC15)."""
     assert "alphablue" in ModelStore.list_providers()
+
+
+@pytest.mark.skipif(
+    not ALPHABLUE_LIVE_REACHABLE, reason="alphablue LiteLLM proxy unreachable"
+)
+@pytest.mark.asyncio
+async def test_alphablue_live_text():
+    """
+    LIVE (1 call, free): text query via the LiteLLM proxy returns non-empty
+    content (AC1, client-level). A local thinking model may not follow the
+    sentinel formatting, so we assert NON-EMPTY content (not the exact
+    string) and use the CLI default max_tokens=2048 for budget. A
+    reachable-but-500 endpoint FAILS here deliberately (known LiteLLM issue).
+    """
+    client = ModelStore.get_client("alphablue:alphablue", "sdk")
+    assert isinstance(client, AlphablueClient)
+    request = make_alphablue_request(
+        messages=[UserMessage(content="Reply with exactly: alphablue-ok")],
+        max_tokens=2048,
+    )
+    result = await client.query(request)
+    assert isinstance(result, GenerationResponse)
+    assert isinstance(result.message.content, str)
+    assert result.message.content.strip() != ""
+    assert result.metadata.model_slug == "alphablue"
+
+
+@pytest.mark.skipif(
+    not ALPHABLUE_LIVE_REACHABLE, reason="alphablue LiteLLM proxy unreachable"
+)
+@pytest.mark.asyncio
+async def test_alphablue_live_structured():
+    """
+    LIVE (1 call, free): structured query returns a parsed Frog (AC13). The
+    parsed object comes from the tool_call (instructor TOOLS mode), so it is
+    robust to an empty `content` field. max_tokens=2048 for budget.
+    """
+    client = AlphablueClient()
+    request = make_alphablue_request(
+        messages=[UserMessage(content="Create a frog to delight me.")],
+        response_model=Frog,
+        output_type="structured_response",
+        max_tokens=2048,
+    )
+    result = await client.query(request)
+    assert isinstance(result.message.parsed, Frog)
+    assert isinstance(result.message.parsed.name, str)
