@@ -1,8 +1,11 @@
 {
+  "astra": "gpt-6-astra",
   "banana": "gemini-nano-banana-2.1",
   "banana2": "gemini-nano-banana-2.1",
   "claude": "claude-sonnet-5-5",
   "deepseek": "deepseek-chat",
+  "fable": "claude-fable-5-1",
+  "flare": "gpt-image-2.5-flare",
   "flash": "gemini-3.8-flash",
   "gemini3": "gemini-4-argon",
   "google-imagen": "gemini-nano-banana-2.1",
@@ -15,6 +18,7 @@
   "haiku": "claude-haiku-5-5",
   "imagegen": "gpt-image-2.5-sunburst",
   "llama": "llama3.1:latest",
+  "luna": "gpt-6-luna",
   "mistral": "mistral-large-latest",
   "mistral-large": "mistral-large-latest",
   "mistral-medium": "mistral-medium-2508",
@@ -25,6 +29,7 @@
   "opus": "claude-opus-5-5",
   "quant": "hf.co/unsloth/gpt-oss-20b-GGUF:Q8_0",
   "qwen": "qwen3:14b",
+  "sol": "gpt-6.1-sol",
   "sonnet": "claude-sonnet-5-5",
   "tts": "gemini-3.8-flash-tts"
 }
