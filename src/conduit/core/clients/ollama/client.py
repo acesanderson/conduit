@@ -7,6 +7,8 @@ We define preferred defaults for context sizes in a separate json file.
 """
 
 from __future__ import annotations
+import os
+
 from conduit.config import settings
 from conduit.core.clients.client_base import Client
 from conduit.core.clients.payload_base import Payload
@@ -75,7 +77,7 @@ class OllamaClient(Client):
         Raw client for standard completions, Instructor for structured responses.
         """
         raw_client = AsyncOpenAI(
-            base_url="http://localhost:11434/v1",
+            base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"),
             api_key="ollama",  # required by SDK but unused by Ollama
         )
         instructor_client = instructor.from_openai(

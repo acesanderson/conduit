@@ -19,7 +19,9 @@ if TYPE_CHECKING:
     from conduit.domain.request.request import GenerationRequest
     from conduit.domain.result.result import GenerationResult
 
-ALPHABLUE_BASE_URL = "http://172.16.0.2:8086/v1"
+ALPHABLUE_BASE_URL = os.getenv(
+    "ALPHABLUE_BASE_URL", "http://172.16.0.2:8086/v1"
+)
 
 
 class AlphablueClient(OpenAIClient):
@@ -30,7 +32,7 @@ class AlphablueClient(OpenAIClient):
     """
 
     CONDUIT_TO_API: ClassVar = {
-        "alphablue:alphablue": "alphablue",
+        "alphablue:alphablue": "alphablue-one-shot",
     }
 
     @cached_property

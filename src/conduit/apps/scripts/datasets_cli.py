@@ -181,7 +181,7 @@ def main() -> None:
         parser.print_help()
         sys.exit(0)
 
-    host = os.environ.get("POSTGRES_HOST", "localhost")
+    host = get_network_context().preferred_host
     loop = asyncio.new_event_loop()
     try:
         if args.command == "status":
