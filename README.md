@@ -68,7 +68,13 @@ Conduit unifies the following backends into a single API:
 *   **Models**: Stateless interfaces for generation. Use `ModelSync` or `ModelAsync` for direct interaction.
 *   **Conduits**: High-level orchestrators that bind a Prompt, Model, and Options (caching/persistence) into a single callable.
 *   **Conversations & Sessions**: A Directed Acyclic Graph (DAG) architecture for message history. Sessions allow for branching and resuming conversations across different execution runs.
-*   **Strategies**: Pre-built complex workflows, such as Recursive Summarization, Map-Reduce, and Schema Extraction.
+*   **Strategies**: Pre-built complex workflows, such as Recursive Summarization, Map-Reduce, and Schema Extraction — plus RAG and document-edit strategies under `strategies/`.
+*   **Skills**: A capability/skills layer (`skills.py`, `capabilities/`) for packaging reusable behaviors and tool surfaces on top of the core engine.
+*   **Middleware**: Composable request/response middleware for cross-cutting concerns (retries, logging, metering).
+*   **Persistence & Storage**: Repository-pattern storage with conversation caching, plus usage odometer tracking (`storage/repository`, `storage/cache`, `storage/odometer`).
+*   **Embeddings**: First-class embedding support for retrieval workflows.
+*   **Remote Inference**: Client for remote inference servers (routes local-model workloads to a homelab vLLM-style backend).
+*   **Evaluation Harness**: An eval runner with pluggable judges (including LLM-as-judge), dataset management, and result export — see `evals/ARCHITECTURE.md` and `evals/STRATEGY.md`.
 
 ### Multi-Modal Support
 Conduit handles images and audio through specialized namespaces:
